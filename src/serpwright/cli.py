@@ -12,8 +12,17 @@ from pathlib import Path
 from typing import TextIO
 
 from . import __version__
-from .locales import LANGUAGES, normalize_country, normalize_hl, normalize_lr_language
-from .scraper import DEFAULT_PROFILE, PERIODS, RESULT_FIELDS, CaptchaError, Result, SearchOptions, search
+from .locales import LANGUAGES
+from .locales import normalize_country
+from .locales import normalize_hl
+from .locales import normalize_lr_language
+from .scraper import DEFAULT_PROFILE
+from .scraper import PERIODS
+from .scraper import RESULT_FIELDS
+from .scraper import CaptchaError
+from .scraper import Result
+from .scraper import SearchOptions
+from .scraper import search
 
 EXAMPLES = """\
 examples:
@@ -149,8 +158,7 @@ def write_output(results: list[Result], fmt: str, fields: list[str], fh: TextIO)
         w.writeheader()
         w.writerows(rows)
     elif fmt == "jsonl":
-        for row in rows:
-            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        fh.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
     else:
         json.dump(rows, fh, ensure_ascii=False, indent=2)
         fh.write("\n")

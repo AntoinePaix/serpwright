@@ -31,8 +31,8 @@ LANGUAGE_ALIASES = {"he": "iw", "nb": "no", "nn": "no", "zh": "zh-CN",
 # ISO 3166 code -> Google's country code where they differ.
 COUNTRY_ALIASES = {"gb": "uk"}
 
-_HL = re.compile(r"^[a-z]{2,3}(-[a-z0-9]{2,4})?$", re.I)
-_COUNTRY = re.compile(r"^[a-z]{2}$", re.I)
+_HL = re.compile(r"^[a-z]{2,3}(-[a-z0-9]{2,4})?$", re.IGNORECASE)
+_COUNTRY = re.compile(r"^[a-z]{2}$", re.IGNORECASE)
 
 
 def normalize_hl(code: str) -> str:

@@ -19,14 +19,26 @@ import shutil
 import subprocess
 import time
 from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass, field
+from contextlib import ExitStack
+from contextlib import contextmanager
+from dataclasses import dataclass
+from dataclasses import field
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urljoin, urlparse
+from urllib.parse import parse_qs
+from urllib.parse import urlencode
+from urllib.parse import urljoin
+from urllib.parse import urlparse
 
-from patchright.sync_api import BrowserContext, Page, TimeoutError as PWTimeout, sync_playwright
+from patchright.sync_api import BrowserContext
+from patchright.sync_api import Error as PWError
+from patchright.sync_api import Page
+from patchright.sync_api import TimeoutError as PWTimeout
+from patchright.sync_api import sync_playwright
 
-from .locales import browser_locale, cr_param, lr_param, normalize_country
+from .locales import browser_locale
+from .locales import cr_param
+from .locales import lr_param
+from .locales import normalize_country
 
 log = logging.getLogger("serpwright")
 
@@ -166,7 +178,7 @@ CONSENT_BUTTONS = [
 ]
 
 GOOGLE_REDIRECT = re.compile(r"^https?://(www\.)?google\.[^/]+/(goto|url)\?")
-META_REFRESH = re.compile(r'<meta[^>]+content="(\d+);\s*url=([^"]+)"', re.I)
+META_REFRESH = re.compile(r'<meta[^>]+content="(\d+);\s*url=([^"]+)"', re.IGNORECASE)
 
 
 def build_url(query: str, start: int, opts: SearchOptions) -> str:
@@ -248,7 +260,7 @@ def resolve_redirect(page: Page, href: str, retries: int = 4) -> str:
             log.debug("redirect throttled, waiting %.1fs", wait)
             time.sleep(wait)
             url = urljoin(url, html.unescape(m.group(2)))
-    except Exception as e:  # network error, timeout...
+    except (PWError, ValueError) as e:  # network error/timeout (PWTimeout subclasses PWError), bad header
         log.debug("could not resolve %s: %s", href, e)
     log.info("left unresolved: %s", href[:80])
     return href  # keep the redirect link rather than lose the result
@@ -337,7 +349,7 @@ def open_context(p, opts: SearchOptions, display: str | None) -> BrowserContext:
     # viewport; those add fingerprintable differences from a real browser.
     # Keep navigator.language / Accept-Language consistent with hl + gl.
     locale = browser_locale(opts.lang, normalize_country(opts.country) if opts.country else None)
-    kwargs = dict(channel=channel, headless=headless, env=env, locale=locale)
+    kwargs = {"channel": channel, "headless": headless, "env": env, "locale": locale}
     if opts.profile:
         # A persistent profile keeps consent + CAPTCHA cookies between runs.
         opts.profile.mkdir(parents=True, exist_ok=True)
