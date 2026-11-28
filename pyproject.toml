@@ -1,6 +1,6 @@
 [project]
 name = "serpwright"
-version = "0.1.0"
+version = "0.1.0rc1"
 description = "Scrape Google search results (link, title, description, site name, favicon) with a stealth browser."
 readme = "README.md"
 license = "MIT"
