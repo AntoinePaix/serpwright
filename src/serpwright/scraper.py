@@ -35,10 +35,10 @@ from patchright.async_api import Playwright
 from patchright.async_api import TimeoutError as PWTimeout
 from patchright.async_api import async_playwright
 
-from .locales import browser_locale
-from .locales import cr_param
-from .locales import lr_param
-from .locales import normalize_country
+from serpwright.locales import browser_locale
+from serpwright.locales import cr_param
+from serpwright.locales import lr_param
+from serpwright.locales import normalize_country
 
 log = logging.getLogger("serpwright")
 

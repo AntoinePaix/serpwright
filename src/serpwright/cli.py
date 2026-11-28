@@ -5,25 +5,27 @@ from __future__ import annotations
 import argparse
 import asyncio
 import csv
+import io
 import json
 import logging
 import sys
 from dataclasses import asdict
 from pathlib import Path
-from typing import TextIO
 
-from . import __version__
-from .locales import LANGUAGES
-from .locales import normalize_country
-from .locales import normalize_hl
-from .locales import normalize_lr_language
-from .scraper import DEFAULT_PROFILE
-from .scraper import PERIODS
-from .scraper import RESULT_FIELDS
-from .scraper import CaptchaError
-from .scraper import Result
-from .scraper import SearchOptions
-from .scraper import search
+import aiofiles
+
+from serpwright import __version__
+from serpwright.locales import LANGUAGES
+from serpwright.locales import normalize_country
+from serpwright.locales import normalize_hl
+from serpwright.locales import normalize_lr_language
+from serpwright.scraper import DEFAULT_PROFILE
+from serpwright.scraper import PERIODS
+from serpwright.scraper import RESULT_FIELDS
+from serpwright.scraper import CaptchaError
+from serpwright.scraper import Result
+from serpwright.scraper import SearchOptions
+from serpwright.scraper import search
 
 EXAMPLES = """\
 examples:
@@ -267,19 +269,36 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def write_output(
-    results: list[Result], fmt: str, fields: list[str], fh: TextIO
-) -> None:
+def render_output(results: list[Result], fmt: str, fields: list[str]) -> str:
+    """Serialise results as JSON, JSON Lines or CSV, keeping only `fields`."""
     rows = [{k: v for k, v in asdict(r).items() if k in fields} for r in results]
     if fmt == "csv":
-        w = csv.DictWriter(fh, fieldnames=fields)
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=fields)
         w.writeheader()
         w.writerows(rows)
-    elif fmt == "jsonl":
-        fh.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
-    else:
-        json.dump(rows, fh, ensure_ascii=False, indent=2)
-        fh.write("\n")
+        return buf.getvalue()
+    if fmt == "jsonl":
+        return "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+    return json.dumps(rows, ensure_ascii=False, indent=2) + "\n"
+
+
+async def write_output(text: str, path: Path | None) -> None:
+    """Write `text` to `path` without blocking the event loop, or to stdout."""
+    if path is None:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+        return
+    # newline="" keeps the csv module's \r\n line endings as they are.
+    async with aiofiles.open(path, "w", encoding="utf-8", newline="") as fh:
+        await fh.write(text)
+
+
+async def run(query: str, opts: SearchOptions, args: argparse.Namespace) -> int:
+    """Search, then write the output; returns the number of results."""
+    results = await search(query, opts)
+    await write_output(render_output(results, args.format, args.fields), args.output)
+    return len(results)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -326,7 +345,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     try:
-        results = asyncio.run(search(args.query, opts))
+        count = asyncio.run(run(args.query, opts, args))
     except CaptchaError as e:
         log.error("%s", e)
         return 3
@@ -334,18 +353,12 @@ def main(argv: list[str] | None = None) -> int:
         log.error("interrupted")
         return 130
 
-    if args.output:
-        with args.output.open("w", newline="", encoding="utf-8") as fh:
-            write_output(results, args.format, args.fields, fh)
-    else:
-        write_output(results, args.format, args.fields, sys.stdout)
     if not args.quiet:
         print(
-            f"{len(results)} results"
-            + (f" written to {args.output}" if args.output else ""),
+            f"{count} results" + (f" written to {args.output}" if args.output else ""),
             file=sys.stderr,
         )
-    return 0 if results else 1
+    return 0 if count else 1
 
 
 if __name__ == "__main__":

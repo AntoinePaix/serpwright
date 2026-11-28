@@ -1,0 +1,62 @@
+<!doctype html>
+<!--
+  Hand-written page mimicking the structure of a Google results page (late 2026).
+  It is NOT a real Google response: it contains only what the parser relies on.
+-->
+<html lang="en">
+<head><meta charset="utf-8"><title>test query - Google Search</title></head>
+<body>
+<div id="search">
+  <div id="rso">
+
+    <!-- 1. Wrapped /goto link, site name in .VuuXrf, "Read more" link in snippet -->
+    <div class="MjjYud">
+      <div data-hveid="CAEQAA">
+        <a href="/goto?url=TOKEN_ONE">
+          <h3>First result title</h3>
+          <div><span class="VuuXrf">Site One</span><cite>https://www.one.example › docs › page</cite></div>
+        </a>
+        <div data-sncf="1"><span>First   snippet
+          text.</span> <a href="/read-more"><span>Read more</span></a></div>
+      </div>
+    </div>
+
+    <!-- 2. Direct link, no .VuuXrf (site name from the fallback span), line-clamp snippet -->
+    <div class="MjjYud">
+      <div data-hveid="CAEQAB">
+        <a href="https://two.example/article">
+          <h3>Second result title</h3>
+          <div><span>Two Example</span><cite>two.example › article</cite></div>
+        </a>
+        <div style="-webkit-line-clamp:2">Second snippet.</div>
+      </div>
+    </div>
+
+    <!-- People also ask: must be skipped -->
+    <div jsname="yEVEwb">
+      <a href="https://paa.example/question"><h3>A related question?</h3></a>
+    </div>
+
+    <!-- Google-internal link that is not a redirect: must be skipped -->
+    <div class="MjjYud">
+      <a href="/search?q=other+query"><h3>Searches related to test query</h3></a>
+    </div>
+
+    <!-- Duplicate of result 2: must be skipped -->
+    <div class="MjjYud">
+      <div data-hveid="CAEQAC">
+        <a href="https://two.example/article"><h3>Second result again</h3></a>
+      </div>
+    </div>
+
+    <!-- 3. Result without snippet or site name -->
+    <div class="MjjYud">
+      <div data-hveid="CAEQAD">
+        <a href="https://three.example/"><h3>Third result title</h3></a>
+      </div>
+    </div>
+
+  </div>
+</div>
+</body>
+</html>

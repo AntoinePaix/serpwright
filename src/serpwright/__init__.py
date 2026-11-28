@@ -8,11 +8,11 @@ try:
 except PackageNotFoundError:  # running from a source checkout without install
     __version__ = "0.0.0"
 
-from .scraper import CaptchaError
-from .scraper import Result
-from .scraper import SearchOptions
-from .scraper import search
-from .scraper import search_sync
+from serpwright.scraper import CaptchaError
+from serpwright.scraper import Result
+from serpwright.scraper import SearchOptions
+from serpwright.scraper import search
+from serpwright.scraper import search_sync
 
 __all__ = [
     "CaptchaError",

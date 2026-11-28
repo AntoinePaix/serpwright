@@ -215,6 +215,29 @@ links unresolved instead of 1.
 - Your IP address's location still affects results, even with `--country`.
   Use `--only-lang` and `--only-country` when the results must match.
 
+## Development
+
+```bash
+uv sync                                       # installs pytest and ruff too
+uv run patchright install chromium --no-shell # needed by the browser tests
+uv run pytest                                 # run the tests
+uv run ruff check && uv run ruff format       # lint and format
+uv run pre-commit install                     # run the checks on every commit
+```
+
+The pre-commit hooks fix whitespace and final newlines, check YAML/TOML
+files, make sure `uv.lock` matches `pyproject.toml`, then run ruff and the
+tests. Ruff and pytest run through `uv run`, so they use the versions in
+`uv.lock`. To run every hook by hand: `uv run pre-commit run --all-files`.
+
+The tests never contact Google. Most of them replace the browser with fakes.
+The parsing tests in `tests/test_extract.py` load a hand-written results page
+(`tests/fixtures/serp.html`) in a local Chromium and are skipped if Chromium
+isn't installed. The virtual-display test is skipped without Xvfb.
+
+Imports are absolute (`from serpwright.scraper import ...`) and one per line;
+ruff enforces both.
+
 ## Disclaimer
 
 Scraping Google is against its [Terms of Service](https://policies.google.com/terms).
