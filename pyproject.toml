@@ -1,0 +1,25 @@
+[project]
+name = "serpwright"
+version = "0.1.0"
+description = "Scrape organic Google search results with a stealth browser (Patchright)."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Antoine Paix" }]
+requires-python = ">=3.10"
+dependencies = ["patchright>=1.48"]
+keywords = ["google", "serp", "scraper", "patchright", "playwright"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Internet :: WWW/HTTP :: Indexing/Search",
+]
+
+[project.scripts]
+serpwright = "serpwright.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.18,<0.13"]
+build-backend = "uv_build"

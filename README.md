@@ -1,0 +1,161 @@
+# serpwright
+
+Scrape organic Google search results from the command line or from Python.
+
+For each result you get:
+
+| Field | Example |
+|---|---|
+| `link` | `https://www.w3schools.com/playwright/playwright_python_get_started.php` |
+| `title` | `Playwright Python Get Started` |
+| `description` | `Learn Playwright with our tutorial. In this chapter you install…` |
+| `website_name` | `W3Schools` |
+| `favicon_url` | `https://www.google.com/s2/favicons?sz=64&domain=www.w3schools.com` |
+
+Google only serves results to browsers that run JavaScript, so serpwright drives a
+real Chromium through [Patchright](https://github.com/Kaliiiiiiiiii-Vinyzu/patchright-python),
+a Playwright fork patched to look less like automation.
+
+## Requirements
+
+- Linux
+- [uv](https://docs.astral.sh/uv/)
+- Xvfb, to run without a visible window: `sudo apt install xvfb`
+
+## Installation
+
+```bash
+git clone <repo-url> serpwright && cd serpwright
+uv sync
+uv run patchright install chromium --no-shell
+```
+
+To install `serpwright` as a command available everywhere:
+
+```bash
+uv tool install .
+patchright install chromium --no-shell
+```
+
+## Usage
+
+```bash
+serpwright "best python web frameworks"                      # 1 page, JSON to stdout
+serpwright "best python web frameworks" --pages 2 -o results.json
+serpwright "site:github.com playwright" -n 25 -f csv -o out.csv
+serpwright "rust async" --period week --country us --fields link,title
+serpwright "query" --headful                                 # visible window
+```
+
+From a source checkout without installing, prefix the commands with `uv run`
+(for example `uv run serpwright "query"`), or use `uv run python -m serpwright "query"`.
+
+### Options
+
+**Results**
+
+| Option | Description |
+|---|---|
+| `-p, --pages N` | Result pages to fetch, about 10 results each (default: 1) |
+| `-n, --max-results N` | Fetch pages until N results are collected (cannot be combined with `--pages`) |
+| `-l, --lang CODE` | Interface language, Google's `hl` parameter (default: `en`) |
+| `-c, --country CODE` | Country to localise results for, Google's `gl` parameter, e.g. `us`, `fr` |
+| `--period {hour,day,week,month,year}` | Only results from that recent period |
+| `--safe` | Turn on SafeSearch |
+| `--param KEY=VALUE` | Add any other Google URL parameter (repeatable), e.g. `--param lr=lang_fr` |
+
+**Output**
+
+| Option | Description |
+|---|---|
+| `-f, --format {json,jsonl,csv}` | Output format (default: `json`) |
+| `-o, --output FILE` | Write to a file instead of stdout |
+| `--fields LIST` | Comma-separated fields to keep, e.g. `link,title` |
+| `--no-resolve` | Keep Google's `google.com/goto?...` redirect links instead of resolving them (much faster) |
+| `-q, --quiet` | Only print errors |
+| `-v, --verbose` | Log progress; `-vv` for debug output |
+
+**Browser**
+
+| Option | Description |
+|---|---|
+| `--headful` | Show the browser window, so you can solve a CAPTCHA by hand |
+| `--no-xvfb` | Use Chromium's real headless mode instead of the invisible display (Google usually answers with a CAPTCHA) |
+| `--chrome` | Use your installed Google Chrome instead of the bundled Chromium |
+| `--profile-dir DIR` | Browser profile that keeps cookies between runs (default: `~/.cache/serpwright-profile`) |
+| `--no-profile` | Use a throwaway profile |
+
+**Timing**
+
+| Option | Description |
+|---|---|
+| `--delay MIN MAX` | Random pause between pages, in seconds (default: `2 5`) |
+| `--timeout SECONDS` | Page load timeout (default: 30) |
+| `--resolve-retries N` | Rate-limit pages to wait through for each redirect link (default: 4) |
+| `--captcha-wait SECONDS` | Time allowed to solve a CAPTCHA with `--headful` (default: 180) |
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Results found |
+| 1 | No results |
+| 2 | Invalid command-line arguments |
+| 3 | Google returned a CAPTCHA |
+| 130 | Interrupted (Ctrl+C) |
+
+## Python API
+
+```python
+from serpwright import SearchOptions, search
+
+results = search("python playwright tutorial", SearchOptions(max_results=20, country="us"))
+for r in results:
+    print(r.website_name, r.link)
+```
+
+`SearchOptions` has one field for each command-line option. See
+[`src/serpwright/scraper.py`](src/serpwright/scraper.py).
+
+## How it works
+
+- **No visible window, but not headless.** Google answers Chromium's headless
+  mode with a CAPTCHA, even under Patchright. By default serpwright starts its own
+  Xvfb virtual display and runs a normal browser on it, so nothing appears on
+  screen. Without Xvfb it falls back to real headless mode and prints a warning.
+- **Cookie consent.** In the EU, Google first shows a consent page. serpwright
+  clicks "Accept all" and keeps the cookie in its browser profile.
+- **Parsing.** Results are found by their structure (a link that contains an
+  `<h3>` heading), not by Google's obfuscated class names, which change often.
+  "People also ask" boxes and carousels are skipped.
+- **Real links.** Google now wraps result links in redirects
+  (`google.com/goto?url=<token>`) and leaves the destination out of the page.
+  serpwright asks Google for each redirect's destination without following it.
+  After a few lookups Google shows a "Validating your request…" page.
+  serpwright waits as long as that page says, then continues.
+- **Favicons.** Google embeds favicons in the page as inline image data, so
+  `favicon_url` is built from the result's domain using Google's public
+  favicon service.
+
+## Limitations
+
+- Runs are slow: about 20–40 seconds per page, mostly spent waiting on Google's
+  rate limit for redirect links. `--no-resolve` skips that, but you get
+  `google.com/goto` links instead of real URLs.
+- A few links per page can stay unresolved. They keep their `google.com/goto`
+  link, and their website name and favicon come from the URL Google displays.
+- Google can still show a CAPTCHA at higher volume or from flagged IP
+  addresses. Run once with `--headful` and solve it; the cookie is saved in the
+  profile for later runs.
+- Google changes its result page often, so parsing can break without warning.
+- Results follow your IP address's location unless you pass `--country`.
+
+## Disclaimer
+
+Scraping Google is against its [Terms of Service](https://policies.google.com/terms).
+Keep the volume low, keep the delays, and use an official or commercial search
+API for anything at scale. You are responsible for how you use this tool.
+
+## License
+
+[MIT](LICENSE)
