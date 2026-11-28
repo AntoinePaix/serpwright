@@ -26,6 +26,8 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
 from patchright.sync_api import BrowserContext, Page, TimeoutError as PWTimeout, sync_playwright
 
+from .locales import browser_locale, cr_param, lr_param, normalize_country
+
 log = logging.getLogger("serpwright")
 
 SEARCH_URL = "https://www.google.com/search"
@@ -55,9 +57,13 @@ class SearchOptions:
     max_results: int | None = None
     """Fetch pages until this many results are collected (up to MAX_PAGES)."""
     lang: str = "en"
-    """Interface language (Google ``hl=``)."""
+    """Interface language (Google ``hl=``); results in other languages can still appear."""
     country: str | None = None
-    """Country to localise results for (Google ``gl=``)."""
+    """Search as if from this country (Google ``gl=``); biases ranking only."""
+    only_languages: list[str] = field(default_factory=list)
+    """Keep only pages written in these languages (Google ``lr=``), e.g. ["fr"]."""
+    only_countries: list[str] = field(default_factory=list)
+    """Keep only pages from these countries (Google ``cr=``), e.g. ["fr", "be"]."""
     period: str | None = None
     """Only results from the past hour/day/week/month/year (Google ``tbs=qdr:``)."""
     safe: bool = False
@@ -168,7 +174,11 @@ def build_url(query: str, start: int, opts: SearchOptions) -> str:
     if start:
         params["start"] = start
     if opts.country:
-        params["gl"] = opts.country
+        params["gl"] = normalize_country(opts.country)
+    if opts.only_languages:
+        params["lr"] = lr_param(opts.only_languages)
+    if opts.only_countries:
+        params["cr"] = cr_param(opts.only_countries)
     if opts.period:
         params["tbs"] = f"qdr:{PERIODS.get(opts.period, opts.period)}"
     if opts.safe:
@@ -325,15 +335,18 @@ def open_context(p, opts: SearchOptions, display: str | None) -> BrowserContext:
         env["DISPLAY"] = display
     # Per Patchright's guidance: no custom args/user agent and no fixed
     # viewport; those add fingerprintable differences from a real browser.
-    kwargs = dict(channel=channel, headless=headless, env=env)
+    # Keep navigator.language / Accept-Language consistent with hl + gl.
+    locale = browser_locale(opts.lang, normalize_country(opts.country) if opts.country else None)
+    kwargs = dict(channel=channel, headless=headless, env=env, locale=locale)
     if opts.profile:
         # A persistent profile keeps consent + CAPTCHA cookies between runs.
         opts.profile.mkdir(parents=True, exist_ok=True)
         ctx = p.chromium.launch_persistent_context(
-            str(opts.profile), no_viewport=True, locale=opts.lang, **kwargs
+            str(opts.profile), no_viewport=True, **kwargs
         )
     else:
-        ctx = p.chromium.launch(**kwargs).new_context(no_viewport=True, locale=opts.lang)
+        locale = kwargs.pop("locale")
+        ctx = p.chromium.launch(**kwargs).new_context(no_viewport=True, locale=locale)
     ctx.set_default_navigation_timeout(opts.timeout * 1000)
     return ctx
 

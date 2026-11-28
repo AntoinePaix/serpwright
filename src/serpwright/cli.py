@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TextIO
 
 from . import __version__
+from .locales import LANGUAGES, normalize_country, normalize_hl, normalize_lr_language
 from .scraper import DEFAULT_PROFILE, PERIODS, RESULT_FIELDS, CaptchaError, Result, SearchOptions, search
 
 EXAMPLES = """\
@@ -19,6 +20,7 @@ examples:
   serpwright "best python web frameworks" --pages 2 -o results.json
   serpwright "site:github.com playwright" -n 25 -f csv -o out.csv
   serpwright "rust async" --period week --country us --fields link,title
+  serpwright "recette crêpes" -l fr -c fr --only-lang fr --only-country fr,be
   serpwright "query" --headful          # visible browser; solve CAPTCHAs by hand
 
 exit codes: 0 results found, 1 no results, 2 bad arguments, 3 CAPTCHA, 130 interrupted
@@ -32,6 +34,34 @@ def _fields(value: str) -> list[str]:
         raise argparse.ArgumentTypeError(
             f"unknown field(s) {', '.join(bad) or '(none)'}; choose from {','.join(RESULT_FIELDS)}")
     return fields
+
+
+def _arg(normalize):
+    """Wrap a locales.normalize_* function as an argparse type."""
+    def convert(value: str) -> str:
+        try:
+            return normalize(value)
+        except ValueError as e:
+            raise argparse.ArgumentTypeError(str(e)) from None
+    return convert
+
+
+def _list(normalize):
+    """Comma-separated list version of _arg()."""
+    one = _arg(normalize)
+    def convert(value: str) -> list[str]:
+        items = [one(v) for v in value.split(",") if v.strip()]
+        if not items:
+            raise argparse.ArgumentTypeError("expected at least one code")
+        return list(dict.fromkeys(items))  # dedupe, keep order
+    return convert
+
+
+class _ListLanguages(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        for code, name in sorted(LANGUAGES.items(), key=lambda kv: kv[1]):
+            print(f"{code:6} {name}")
+        parser.exit()
 
 
 def _positive_int(value: str) -> int:
@@ -58,12 +88,26 @@ def build_parser() -> argparse.ArgumentParser:
                      help="result pages to fetch, ~10 results each (default: 1)")
     lim.add_argument("-n", "--max-results", type=_positive_int, metavar="N",
                      help="fetch pages until N results are collected")
-    g.add_argument("-l", "--lang", default="en", help="interface language, e.g. en, fr (default: en)")
-    g.add_argument("-c", "--country", help="country to localise results for, e.g. us, fr")
+    g = ap.add_argument_group(
+        "language and country",
+        "--lang/--country only bias results (Google's hl/gl); --only-lang/--only-country\n"
+        "filter them strictly (lr/cr) and accept comma-separated lists.")
+    g.add_argument("-l", "--lang", type=_arg(normalize_hl), default="en", metavar="CODE",
+                   help="interface language, e.g. en, fr, pt-BR (default: en)")
+    g.add_argument("-c", "--country", type=_arg(normalize_country), metavar="CODE",
+                   help="search as if from this country, e.g. us, fr, de")
+    g.add_argument("-L", "--only-lang", type=_list(normalize_lr_language), default=[], metavar="CODES",
+                   help="only pages in these languages, e.g. fr or fr,en (see --list-languages)")
+    g.add_argument("-C", "--only-country", type=_list(normalize_country), default=[], metavar="CODES",
+                   help="only pages from these countries, e.g. fr or fr,be,ch")
+    g.add_argument("--list-languages", action=_ListLanguages, nargs=0,
+                   help="list the languages accepted by --only-lang and exit")
+
+    g = ap.add_argument_group("filters")
     g.add_argument("--period", choices=list(PERIODS), help="only results from the past hour/day/...")
     g.add_argument("--safe", action="store_true", help="enable SafeSearch")
     g.add_argument("--param", action="append", default=[], metavar="KEY=VALUE",
-                   help="extra Google URL parameter (repeatable), e.g. --param lr=lang_fr")
+                   help="extra Google URL parameter (repeatable), e.g. --param filter=0")
 
     g = ap.add_argument_group("output")
     g.add_argument("-f", "--format", choices=["json", "jsonl", "csv"], default="json",
@@ -134,6 +178,8 @@ def main(argv: list[str] | None = None) -> int:
         max_results=args.max_results,
         lang=args.lang,
         country=args.country,
+        only_languages=args.only_lang,
+        only_countries=args.only_country,
         period=args.period,
         safe=args.safe,
         headful=args.headful,

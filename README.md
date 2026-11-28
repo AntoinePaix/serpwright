@@ -44,6 +44,7 @@ serpwright "best python web frameworks"                      # 1 page, JSON to s
 serpwright "best python web frameworks" --pages 2 -o results.json
 serpwright "site:github.com playwright" -n 25 -f csv -o out.csv
 serpwright "rust async" --period week --country us --fields link,title
+serpwright "recette crêpes" -l fr -c fr --only-lang fr       # French pages only
 serpwright "query" --headful                                 # visible window
 ```
 
@@ -58,11 +59,37 @@ From a source checkout without installing, prefix the commands with `uv run`
 |---|---|
 | `-p, --pages N` | Result pages to fetch, about 10 results each (default: 1) |
 | `-n, --max-results N` | Fetch pages until N results are collected (cannot be combined with `--pages`) |
-| `-l, --lang CODE` | Interface language, Google's `hl` parameter (default: `en`) |
-| `-c, --country CODE` | Country to localise results for, Google's `gl` parameter, e.g. `us`, `fr` |
+
+**Language and country**
+
+Google has two kinds of settings. `--lang` and `--country` only *bias* the
+results: pages in other languages or from other countries still show up.
+`--only-lang` and `--only-country` *filter* them, so only matching pages are
+returned. Combine both for fully localised results.
+
+| Option | Description |
+|---|---|
+| `-l, --lang CODE` | Interface language, Google's `hl` parameter, e.g. `en`, `fr`, `pt-BR` (default: `en`) |
+| `-c, --country CODE` | Search as if from this country, Google's `gl` parameter, e.g. `us`, `fr` |
+| `-L, --only-lang CODES` | Only pages in these languages, Google's `lr` parameter, e.g. `fr` or `fr,en` |
+| `-C, --only-country CODES` | Only pages from these countries, Google's `cr` parameter, e.g. `fr` or `fr,be,ch` |
+| `--list-languages` | List the languages `--only-lang` accepts (Google supports about 35) |
+
+Countries use two-letter ISO codes; `gb` is accepted for the United Kingdom.
+The browser's language (its `Accept-Language` header) is set from `--lang` and
+`--country`, for example `fr-CA`, so it matches the search settings.
+
+Example: the query `python playwright tutorial` with `-l de -c de` still
+returns mostly English pages, while adding `-L de -C de` returns only German
+pages from German sites.
+
+**Filters**
+
+| Option | Description |
+|---|---|
 | `--period {hour,day,week,month,year}` | Only results from that recent period |
 | `--safe` | Turn on SafeSearch |
-| `--param KEY=VALUE` | Add any other Google URL parameter (repeatable), e.g. `--param lr=lang_fr` |
+| `--param KEY=VALUE` | Add any other Google URL parameter (repeatable), e.g. `--param filter=0` |
 
 **Output**
 
@@ -109,7 +136,10 @@ From a source checkout without installing, prefix the commands with `uv run`
 ```python
 from serpwright import SearchOptions, search
 
-results = search("python playwright tutorial", SearchOptions(max_results=20, country="us"))
+results = search(
+    "python playwright tutorial",
+    SearchOptions(max_results=20, lang="fr", country="fr", only_languages=["fr"]),
+)
 for r in results:
     print(r.website_name, r.link)
 ```
@@ -148,7 +178,8 @@ for r in results:
   addresses. Run once with `--headful` and solve it; the cookie is saved in the
   profile for later runs.
 - Google changes its result page often, so parsing can break without warning.
-- Results follow your IP address's location unless you pass `--country`.
+- Your IP address's location still affects results, even with `--country`.
+  Use `--only-lang` and `--only-country` when the results must match.
 
 ## Disclaimer
 
