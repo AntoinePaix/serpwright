@@ -146,6 +146,7 @@ browser.
 | `--timeout SECONDS` | Page load timeout (default: 30) |
 | `--resolve-retries N` | With `--resolve`: rate-limit pages to wait through for each redirect link (default: 4) |
 | `--resolve-concurrency N` | With `--resolve`: redirect links to resolve in parallel (default: 1) |
+| `--resolve-max-wait SECONDS` | With `--resolve`: longest rate-limit wait to sit through; past it, the remaining links of the run stay redirect links (default: 15) |
 | `--captcha-wait SECONDS` | Time allowed to solve a CAPTCHA with `--headful` (default: 180) |
 
 ### Exit codes
@@ -219,7 +220,12 @@ links unresolved instead of 1.
   With `--resolve`, serpwright asks Google for each redirect's destination
   without following it.
   After a few lookups Google shows a "Validating your request…" page.
-  serpwright waits as long as that page says, then continues.
+  serpwright waits as long as that page says, then continues. The wait grows
+  the more links are looked up from the same IP address (from 3 s to nearly a
+  minute in testing), so once Google asks for more than `--resolve-max-wait`
+  seconds, serpwright stops resolving for the rest of the run instead of
+  retrying early. Each link is looked up only once per run. The token in
+  these links is encrypted by Google, so it can't be decoded locally.
 - **Website name and favicon without resolving.** Both come from the page
   itself: the site name Google shows, and the domain of the URL Google
   displays under the title. They are filled in even when `link` is a redirect.

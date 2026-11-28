@@ -10,6 +10,7 @@ import pytest
 from patchright.async_api import Error as PWError
 
 from serpwright import scraper
+from serpwright.scraper import ResolveState
 from serpwright.scraper import resolve_redirect
 
 GOTO = "https://www.google.com/goto?url=TOKEN"
@@ -91,13 +92,36 @@ async def test_throttle_page_is_waited_out_then_followed(sleeps):
     assert sleeps == [3.5]
 
 
-async def test_throttle_wait_is_capped(sleeps):
+async def test_full_wait_is_honoured_up_to_max_wait(sleeps):
     page, _ = fake_page(
-        throttle_page(60, "/goto?url=NEW"),
+        throttle_page(12, "/goto?url=NEW"),
         FakeResponse(302, {"location": "https://dest.example/"}),
     )
-    await resolve_redirect(page, GOTO)
-    assert sleeps == [10.5]
+    assert await resolve_redirect(page, GOTO, max_wait=15) == "https://dest.example/"
+    assert sleeps == [12.5]  # the full wait, not capped
+
+
+async def test_wait_over_max_gives_up_for_the_run(sleeps, caplog):
+    state = ResolveState()
+    page, request = fake_page(throttle_page(54, "/goto?url=NEW"))
+    assert await resolve_redirect(page, GOTO, max_wait=15, state=state) == GOTO
+    assert state.gave_up
+    assert sleeps == []  # never requests again before the wait is over
+    assert len(request.urls) == 1
+    assert "wait 54s" in caplog.text
+
+    # Later links in the same run aren't looked up at all.
+    page2, request2 = fake_page()
+    assert await resolve_redirect(page2, GOTO + "2", state=state) == GOTO + "2"
+    assert request2.urls == []
+
+
+async def test_give_up_warning_is_logged_once(sleeps, caplog):
+    state = ResolveState()
+    for _ in range(2):
+        page, _ = fake_page(throttle_page(60, "/goto?url=NEW"))
+        await resolve_redirect(page, GOTO, max_wait=15, state=state)
+    assert caplog.text.count("keeping redirect links for the rest of this run") == 1
 
 
 async def test_gives_up_after_retries(sleeps):

@@ -256,6 +256,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="rate-limit pages to wait through per redirect link (default: 4)",
     )
     g.add_argument(
+        "--resolve-max-wait",
+        type=float,
+        default=15.0,
+        metavar="SECONDS",
+        help="with --resolve: longest rate-limit wait to sit through; past it, keep the "
+        "redirect links for the rest of the run (default: 15)",
+    )
+    g.add_argument(
         "--resolve-concurrency",
         type=_positive_int,
         default=1,
@@ -339,6 +347,7 @@ def main(argv: list[str] | None = None) -> int:
         resolve_links=args.resolve,
         resolve_retries=args.resolve_retries,
         resolve_concurrency=args.resolve_concurrency,
+        resolve_max_wait=args.resolve_max_wait,
         captcha_wait=args.captcha_wait,
         extra_params=extra,
     )

@@ -101,6 +101,9 @@ class SearchOptions:
     """Throttle pages to sit through per redirect before giving up."""
     resolve_concurrency: int = 1
     """Redirect links resolved in parallel (1 = one at a time, gentlest)."""
+    resolve_max_wait: float = 15.0
+    """Longest "Validating your request" wait (seconds) to sit through. If Google asks
+    for more, stop resolving for the rest of the run and keep the redirect links."""
     captcha_wait: int = 180
     """Seconds to wait for a CAPTCHA to be solved by hand (headful only)."""
     extra_params: dict[str, str] = field(default_factory=dict)
@@ -244,12 +247,28 @@ async def handle_captcha(page: Page, opts: SearchOptions) -> None:
     raise CaptchaError("CAPTCHA was not solved in time.")
 
 
-async def resolve_redirect(page: Page, href: str, retries: int = 4) -> str:
+@dataclass
+class ResolveState:
+    """Redirect resolution state shared by every page of one search run."""
+
+    cache: dict[str, str] = field(default_factory=dict)
+    """Redirect link -> resolved link, so a link is looked up once per run."""
+    gave_up: bool = False
+    """Set once Google asks for a wait longer than ``resolve_max_wait``."""
+
+
+async def resolve_redirect(
+    page: Page,
+    href: str,
+    retries: int = 4,
+    max_wait: float = 15.0,
+    state: ResolveState | None = None,
+) -> str:
     """Turn a Google /goto?url=<token> link into its real target.
 
-    The token is opaque, so the only way to get the destination is to ask
-    Google: one request (same cookies as the browser) without following
-    the redirect, then read the Location header.
+    The token is encrypted, so the only way to get the destination is to ask
+    Google: one request without following the redirect, then read the
+    Location header. On failure the redirect link itself is returned.
     """
     if not GOOGLE_REDIRECT.match(href):
         return href
@@ -257,21 +276,36 @@ async def resolve_redirect(page: Page, href: str, retries: int = 4) -> str:
     for key in ("url", "q"):  # legacy /url?q=https://... form
         if q.get(key, [""])[0].startswith("http"):
             return q[key][0]
+    state = state or ResolveState()
     # After a couple of quick lookups Google answers with a "Validating your
     # request..." page: <meta http-equiv=refresh content="N;url=/goto?...">.
-    # Honour it: wait N seconds, then follow the new link it hands out.
+    # Honour it: wait the full N seconds, then follow the new link it hands
+    # out. Requesting earlier only gets another throttle page and makes the
+    # next waits longer, so a wait over max_wait ends resolution for the run.
     url = href
     try:
         for _ in range(retries):
+            if state.gave_up:
+                break
             resp = await page.context.request.get(url, max_redirects=0, timeout=15_000)
             if loc := resp.headers.get("location"):
                 return urljoin(url, loc)
             m = META_REFRESH.search(await resp.text()) if resp.status == 200 else None
             if not m:
                 break
-            wait = min(int(m.group(1)), 10) + 0.5
-            log.debug("redirect throttled, waiting %.1fs", wait)
-            await asyncio.sleep(wait)
+            wait = int(m.group(1))
+            if wait > max_wait:
+                if not state.gave_up:
+                    state.gave_up = True
+                    log.warning(
+                        "Google asks to wait %ss before resolving more links (limit: %ss); "
+                        "keeping redirect links for the rest of this run",
+                        wait,
+                        max_wait,
+                    )
+                break
+            log.debug("redirect throttled, waiting %ss", wait)
+            await asyncio.sleep(wait + 0.5)
             url = urljoin(url, html.unescape(m.group(2)))
     # Network error/timeout (PWTimeout subclasses PWError), or a bad header.
     except (PWError, ValueError) as e:
@@ -305,19 +339,31 @@ async def _extract(page: Page, url: str, opts: SearchOptions) -> list[dict]:
     return await page.evaluate(EXTRACT_JS)
 
 
-async def scrape_page(page: Page, url: str, opts: SearchOptions, limit: int | None = None) -> list[Result]:
+async def scrape_page(
+    page: Page,
+    url: str,
+    opts: SearchOptions,
+    limit: int | None = None,
+    state: ResolveState | None = None,
+) -> list[Result]:
     raw = (await _extract(page, url, opts))[:limit]
 
     if opts.resolve_links:
+        state = state or ResolveState()
         # Bounded concurrency: Google rate-limits redirect lookups, so going
         # wide only helps while each lookup is mostly waiting.
         sem = asyncio.Semaphore(opts.resolve_concurrency)
 
-        async def resolve(href: str) -> str:
+        async def resolve(href: str) -> None:
             async with sem:
-                return await resolve_redirect(page, href, opts.resolve_retries)
+                link = await resolve_redirect(page, href, opts.resolve_retries, opts.resolve_max_wait, state)
+                if link != href:  # only cache successes; failures may resolve later
+                    state.cache[href] = link
 
-        links = await asyncio.gather(*(resolve(r["url"]) for r in raw))
+        # Each unique link is looked up once per run.
+        todo = [h for h in dict.fromkeys(r["url"] for r in raw) if h not in state.cache]
+        await asyncio.gather(*(resolve(h) for h in todo))
+        links = [state.cache.get(r["url"], r["url"]) for r in raw]
     else:
         links = [r["url"] for r in raw]
 
@@ -409,6 +455,7 @@ async def search(query: str, options: SearchOptions | None = None) -> list[Resul
     pages = MAX_PAGES if opts.max_results is not None else opts.pages
     results: list[Result] = []
     seen: set[str] = set()
+    resolve_state = ResolveState()
     async with AsyncExitStack() as stack:
         display = None
         if not opts.headful and not opts.headless:
@@ -432,7 +479,7 @@ async def search(query: str, options: SearchOptions | None = None) -> list[Resul
                 log.info("fetching page %d: %s", page_no + 1, url)
                 # `limit` avoids resolving redirects we'd throw away; if dedup
                 # leaves us short, the next page tops it up.
-                scraped = await scrape_page(page, url, opts, limit=remaining)
+                scraped = await scrape_page(page, url, opts, limit=remaining, state=resolve_state)
                 new = [r for r in scraped if r.link not in seen]
                 log.info("page %d: %d new results", page_no + 1, len(new))
                 if not new:

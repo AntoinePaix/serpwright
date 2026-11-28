@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 import pytest
 
 from serpwright import scraper
+from serpwright.scraper import ResolveState
 from serpwright.scraper import Result
 from serpwright.scraper import SearchOptions
 from serpwright.scraper import scrape_page
@@ -27,6 +28,7 @@ def fake_browser(monkeypatch):
     `.calls` records each page fetch and `.context` is the fake browser context."""
     pages: dict[int, list[Result]] = {}
     calls: list[dict] = []
+    calls_state: list = []
 
     class FakeContext:
         def __init__(self):
@@ -45,7 +47,8 @@ def fake_browser(monkeypatch):
     async def fake_open_context(p, opts, display):
         return context
 
-    async def fake_scrape_page(page, url, opts, limit=None):
+    async def fake_scrape_page(page, url, opts, limit=None, state=None):
+        calls_state.append(state)
         start = int(parse_qs(urlparse(url).query).get("start", ["0"])[0])
         calls.append({"start": start, "limit": limit})
         return pages.get(start, [])[:limit]
@@ -53,7 +56,7 @@ def fake_browser(monkeypatch):
     monkeypatch.setattr(scraper, "async_playwright", fake_playwright)
     monkeypatch.setattr(scraper, "open_context", fake_open_context)
     monkeypatch.setattr(scraper, "scrape_page", fake_scrape_page)
-    return SimpleNamespace(pages=pages, calls=calls, context=context)
+    return SimpleNamespace(pages=pages, calls=calls, states=calls_state, context=context)
 
 
 OPTS = {"headless": True, "delay": (0, 0), "profile": None}
@@ -109,7 +112,7 @@ async def test_scrape_page_respects_resolve_concurrency(monkeypatch):
     async def fake_extract(page, url, opts):
         return raw
 
-    async def fake_resolve(page, href, retries):
+    async def fake_resolve(page, href, retries, max_wait, state):
         nonlocal running, peak
         running += 1
         peak = max(peak, running)
@@ -155,3 +158,55 @@ async def test_headful_and_headless_are_exclusive():
 
 def test_links_are_not_resolved_by_default():
     assert SearchOptions().resolve_links is False
+
+
+async def test_search_shares_one_resolve_state_across_pages(fake_browser):
+    fake_browser.pages.update({0: [result("a")], 10: [result("b")]})
+    await search("q", SearchOptions(pages=2, **OPTS))
+    first, second = fake_browser.states
+    assert first is second
+    assert isinstance(first, ResolveState)
+
+
+def raw_result(href: str) -> dict:
+    return {"url": href, "title": "t", "displayed_url": "site.example › x", "snippet": "", "site_name": ""}
+
+
+async def test_scrape_page_resolves_each_link_once_per_run(monkeypatch):
+    looked_up: list[str] = []
+
+    async def fake_extract(page, url, opts):
+        return [raw_result("https://www.google.com/goto?url=A"), raw_result("https://www.google.com/goto?url=B")]
+
+    async def fake_resolve(page, href, retries, max_wait, state):
+        looked_up.append(href)
+        return "https://dest.example/" + href[-1]
+
+    monkeypatch.setattr(scraper, "_extract", fake_extract)
+    monkeypatch.setattr(scraper, "resolve_redirect", fake_resolve)
+    state = ResolveState()
+    opts = SearchOptions(resolve_links=True)
+    first = await scrape_page(None, "u", opts, state=state)
+    second = await scrape_page(None, "u", opts, state=state)  # same links again (e.g. a later page)
+    assert looked_up == ["https://www.google.com/goto?url=A", "https://www.google.com/goto?url=B"]
+    assert [r.link for r in second] == [r.link for r in first] == ["https://dest.example/A", "https://dest.example/B"]
+
+
+async def test_scrape_page_does_not_cache_failures(monkeypatch):
+    calls = 0
+
+    async def fake_extract(page, url, opts):
+        return [raw_result("https://www.google.com/goto?url=A")]
+
+    async def fake_resolve(page, href, retries, max_wait, state):
+        nonlocal calls
+        calls += 1
+        return href  # unresolved
+
+    monkeypatch.setattr(scraper, "_extract", fake_extract)
+    monkeypatch.setattr(scraper, "resolve_redirect", fake_resolve)
+    state = ResolveState()
+    for _ in range(2):
+        await scrape_page(None, "u", SearchOptions(resolve_links=True), state=state)
+    assert calls == 2
+    assert state.cache == {}

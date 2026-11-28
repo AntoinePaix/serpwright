@@ -129,6 +129,8 @@ def test_main_option_mapping(fake_search):
             "2",
             "--resolve-concurrency",
             "3",
+            "--resolve-max-wait",
+            "30",
             "-q",
         ]
     )
@@ -141,6 +143,7 @@ def test_main_option_mapping(fake_search):
     assert opts.period == "day"
     assert opts.delay == (1.0, 2.0)
     assert opts.resolve_concurrency == 3
+    assert opts.resolve_max_wait == 30.0
 
 
 def test_main_no_results_exit_1(monkeypatch, capsys):
