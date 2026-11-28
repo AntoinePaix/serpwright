@@ -16,18 +16,53 @@ import re
 
 # Languages accepted by the ``lr`` filter (Google's documented list).
 LANGUAGES: dict[str, str] = {
-    "ar": "Arabic", "bg": "Bulgarian", "ca": "Catalan", "zh-CN": "Chinese (Simplified)",
-    "zh-TW": "Chinese (Traditional)", "hr": "Croatian", "cs": "Czech", "da": "Danish",
-    "nl": "Dutch", "en": "English", "et": "Estonian", "fi": "Finnish", "fr": "French",
-    "de": "German", "el": "Greek", "iw": "Hebrew", "hu": "Hungarian", "is": "Icelandic",
-    "id": "Indonesian", "it": "Italian", "ja": "Japanese", "ko": "Korean", "lv": "Latvian",
-    "lt": "Lithuanian", "no": "Norwegian", "pl": "Polish", "pt": "Portuguese",
-    "ro": "Romanian", "ru": "Russian", "sr": "Serbian", "sk": "Slovak", "sl": "Slovenian",
-    "es": "Spanish", "sv": "Swedish", "tr": "Turkish",
+    "ar": "Arabic",
+    "bg": "Bulgarian",
+    "ca": "Catalan",
+    "zh-CN": "Chinese (Simplified)",
+    "zh-TW": "Chinese (Traditional)",
+    "hr": "Croatian",
+    "cs": "Czech",
+    "da": "Danish",
+    "nl": "Dutch",
+    "en": "English",
+    "et": "Estonian",
+    "fi": "Finnish",
+    "fr": "French",
+    "de": "German",
+    "el": "Greek",
+    "iw": "Hebrew",
+    "hu": "Hungarian",
+    "is": "Icelandic",
+    "id": "Indonesian",
+    "it": "Italian",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "lv": "Latvian",
+    "lt": "Lithuanian",
+    "no": "Norwegian",
+    "pl": "Polish",
+    "pt": "Portuguese",
+    "ro": "Romanian",
+    "ru": "Russian",
+    "sr": "Serbian",
+    "sk": "Slovak",
+    "sl": "Slovenian",
+    "es": "Spanish",
+    "sv": "Swedish",
+    "tr": "Turkish",
 }
 # Common aliases -> Google's code.
-LANGUAGE_ALIASES = {"he": "iw", "nb": "no", "nn": "no", "zh": "zh-CN",
-                    "zh-cn": "zh-CN", "zh-tw": "zh-TW", "zh-hans": "zh-CN", "zh-hant": "zh-TW"}
+LANGUAGE_ALIASES = {
+    "he": "iw",
+    "nb": "no",
+    "nn": "no",
+    "zh": "zh-CN",
+    "zh-cn": "zh-CN",
+    "zh-tw": "zh-TW",
+    "zh-hans": "zh-CN",
+    "zh-hant": "zh-TW",
+}
 # ISO 3166 code -> Google's country code where they differ.
 COUNTRY_ALIASES = {"gb": "uk"}
 
@@ -39,7 +74,9 @@ def normalize_hl(code: str) -> str:
     """Interface language for ``hl``: any code like ``en``, ``fr``, ``pt-BR``."""
     code = code.strip().replace("_", "-")
     if not _HL.match(code):
-        raise ValueError(f"invalid language code {code!r} (expected e.g. en, fr, pt-BR)")
+        raise ValueError(
+            f"invalid language code {code!r} (expected e.g. en, fr, pt-BR)"
+        )
     base, _, region = code.partition("-")
     return f"{base.lower()}-{region.upper()}" if region else base.lower()
 
@@ -58,7 +95,9 @@ def normalize_country(code: str) -> str:
     """Two-letter country code (ISO 3166-1 alpha-2), lower-case, Google spelling."""
     code = code.strip().lower()
     if not _COUNTRY.match(code):
-        raise ValueError(f"invalid country code {code!r} (expected 2 letters, e.g. us, fr, de)")
+        raise ValueError(
+            f"invalid country code {code!r} (expected 2 letters, e.g. us, fr, de)"
+        )
     return COUNTRY_ALIASES.get(code, code)
 
 

@@ -169,7 +169,7 @@ EXTRACT_JS = r"""
 """
 
 CONSENT_BUTTONS = [
-    "button#L2AGLb",                      # "Accept all" (consent.google.com)
+    "button#L2AGLb",  # "Accept all" (consent.google.com)
     "button:has-text('Accept all')",
     "button:has-text('I agree')",
     "button:has-text('Tout accepter')",
@@ -182,7 +182,11 @@ META_REFRESH = re.compile(r'<meta[^>]+content="(\d+);\s*url=([^"]+)"', re.IGNORE
 
 
 def build_url(query: str, start: int, opts: SearchOptions) -> str:
-    params: dict[str, str | int] = {"q": query, "hl": opts.lang, "num": RESULTS_PER_PAGE}
+    params: dict[str, str | int] = {
+        "q": query,
+        "hl": opts.lang,
+        "num": RESULTS_PER_PAGE,
+    }
     if start:
         params["start"] = start
     if opts.country:
@@ -201,7 +205,10 @@ def build_url(query: str, start: int, opts: SearchOptions) -> str:
 
 def accept_consent(page: Page) -> None:
     """Dismiss the EU cookie-consent interstitial if it shows up."""
-    if "consent." not in page.url and not page.locator("form[action*='consent']").count():
+    if (
+        "consent." not in page.url
+        and not page.locator("form[action*='consent']").count()
+    ):
         return
     for sel in CONSENT_BUTTONS:
         btn = page.locator(sel).first
@@ -213,7 +220,10 @@ def accept_consent(page: Page) -> None:
 
 
 def is_captcha(page: Page) -> bool:
-    return "/sorry/" in page.url or page.locator("#captcha-form, iframe[src*='recaptcha']").count() > 0
+    return (
+        "/sorry/" in page.url
+        or page.locator("#captcha-form, iframe[src*='recaptcha']").count() > 0
+    )
 
 
 def handle_captcha(page: Page, opts: SearchOptions) -> None:
@@ -222,7 +232,10 @@ def handle_captcha(page: Page, opts: SearchOptions) -> None:
             "Google returned a CAPTCHA. Slow down, run again later, or use --headful "
             "to solve it manually (the cookie is then kept in the browser profile)."
         )
-    log.warning("CAPTCHA detected - solve it in the browser window (waiting up to %ss)...", opts.captcha_wait)
+    log.warning(
+        "CAPTCHA detected - solve it in the browser window (waiting up to %ss)...",
+        opts.captcha_wait,
+    )
     deadline = time.time() + opts.captcha_wait
     while time.time() < deadline:
         page.wait_for_timeout(1000)
@@ -260,7 +273,10 @@ def resolve_redirect(page: Page, href: str, retries: int = 4) -> str:
             log.debug("redirect throttled, waiting %.1fs", wait)
             time.sleep(wait)
             url = urljoin(url, html.unescape(m.group(2)))
-    except (PWError, ValueError) as e:  # network error/timeout (PWTimeout subclasses PWError), bad header
+    except (
+        PWError,
+        ValueError,
+    ) as e:  # network error/timeout (PWTimeout subclasses PWError), bad header
         log.debug("could not resolve %s: %s", href, e)
     log.info("left unresolved: %s", href[:80])
     return href  # keep the redirect link rather than lose the result
@@ -291,19 +307,27 @@ def _extract(page: Page, url: str, opts: SearchOptions) -> list[dict]:
     return page.evaluate(EXTRACT_JS)
 
 
-def scrape_page(page: Page, url: str, opts: SearchOptions, limit: int | None = None) -> list[Result]:
+def scrape_page(
+    page: Page, url: str, opts: SearchOptions, limit: int | None = None
+) -> list[Result]:
     raw = _extract(page, url, opts)[:limit]
     results = []
     for r in raw:
-        link = resolve_redirect(page, r["url"], opts.resolve_retries) if opts.resolve_links else r["url"]
+        link = (
+            resolve_redirect(page, r["url"], opts.resolve_retries)
+            if opts.resolve_links
+            else r["url"]
+        )
         host = result_host(link, r["displayed_url"])
-        results.append(Result(
-            link=link,
-            title=r["title"],
-            description=r["snippet"],
-            website_name=r["site_name"] or host.removeprefix("www."),
-            favicon_url=FAVICON_SERVICE + host if host else "",
-        ))
+        results.append(
+            Result(
+                link=link,
+                title=r["title"],
+                description=r["snippet"],
+                website_name=r["site_name"] or host.removeprefix("www."),
+                favicon_url=FAVICON_SERVICE + host if host else "",
+            )
+        )
     return results
 
 
@@ -321,8 +345,19 @@ def virtual_display() -> Iterator[str | None]:
         return
     r, w = os.pipe()
     proc = subprocess.Popen(
-        ["Xvfb", "-displayfd", str(w), "-screen", "0", "1920x1080x24", "-nolisten", "tcp"],
-        pass_fds=(w,), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        [
+            "Xvfb",
+            "-displayfd",
+            str(w),
+            "-screen",
+            "0",
+            "1920x1080x24",
+            "-nolisten",
+            "tcp",
+        ],
+        pass_fds=(w,),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
     os.close(w)
     with os.fdopen(r) as f:
@@ -348,7 +383,9 @@ def open_context(p, opts: SearchOptions, display: str | None) -> BrowserContext:
     # Per Patchright's guidance: no custom args/user agent and no fixed
     # viewport; those add fingerprintable differences from a real browser.
     # Keep navigator.language / Accept-Language consistent with hl + gl.
-    locale = browser_locale(opts.lang, normalize_country(opts.country) if opts.country else None)
+    locale = browser_locale(
+        opts.lang, normalize_country(opts.country) if opts.country else None
+    )
     kwargs = {"channel": channel, "headless": headless, "env": env, "locale": locale}
     if opts.profile:
         # A persistent profile keeps consent + CAPTCHA cookies between runs.
@@ -377,14 +414,20 @@ def search(query: str, options: SearchOptions | None = None) -> list[Result]:
         if not opts.headful and opts.xvfb:
             display = stack.enter_context(virtual_display())
             if display is None:
-                log.warning("Xvfb unavailable, falling back to real headless (likely CAPTCHA). "
-                            "Install it with: sudo apt install xvfb")
+                log.warning(
+                    "Xvfb unavailable, falling back to real headless (likely CAPTCHA). "
+                    "Install it with: sudo apt install xvfb"
+                )
         p = stack.enter_context(sync_playwright())
         ctx = open_context(p, opts, display)
         try:
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
             for page_no in range(pages):
-                remaining = None if opts.max_results is None else opts.max_results - len(results)
+                remaining = (
+                    None
+                    if opts.max_results is None
+                    else opts.max_results - len(results)
+                )
                 if remaining is not None and remaining <= 0:
                     break
                 if page_no:
@@ -393,7 +436,11 @@ def search(query: str, options: SearchOptions | None = None) -> list[Result]:
                 log.info("fetching page %d: %s", page_no + 1, url)
                 # `limit` avoids resolving redirects we'd throw away; if dedup
                 # leaves us short, the next page tops it up.
-                new = [r for r in scrape_page(page, url, opts, limit=remaining) if r.link not in seen]
+                new = [
+                    r
+                    for r in scrape_page(page, url, opts, limit=remaining)
+                    if r.link not in seen
+                ]
                 log.info("page %d: %d new results", page_no + 1, len(new))
                 if not new:
                     break
