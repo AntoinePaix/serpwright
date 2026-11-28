@@ -58,7 +58,7 @@ def fake_browser(monkeypatch):
     return SimpleNamespace(pages=pages, calls=calls, context=context)
 
 
-OPTS = {"xvfb": False, "delay": (0, 0), "profile": None}
+OPTS = {"headless": True, "delay": (0, 0), "profile": None}
 
 
 async def test_fetches_requested_number_of_pages(fake_browser):
@@ -126,7 +126,9 @@ async def test_scrape_page_respects_resolve_concurrency(monkeypatch):
     monkeypatch.setattr(scraper, "_extract", fake_extract)
     monkeypatch.setattr(scraper, "resolve_redirect", fake_resolve)
 
-    out = await scrape_page(None, "u", SearchOptions(resolve_concurrency=2))
+    out = await scrape_page(
+        None, "u", SearchOptions(resolve_links=True, resolve_concurrency=2)
+    )
     assert peak == 2
     assert [r.link for r in out] == [
         f"https://dest.example/{i}" for i in range(6)
@@ -154,3 +156,12 @@ async def test_scrape_page_without_resolving_uses_breadcrumb_host(monkeypatch):
     assert r.link == "https://www.google.com/goto?url=T"
     assert r.website_name == "site.example"
     assert r.favicon_url.endswith("domain=www.site.example")
+
+
+async def test_headful_and_headless_are_exclusive():
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        await search("q", SearchOptions(headful=True, headless=True))
+
+
+def test_links_are_not_resolved_by_default():
+    assert SearchOptions().resolve_links is False

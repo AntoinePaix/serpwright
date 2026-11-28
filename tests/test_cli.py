@@ -23,6 +23,8 @@ def test_defaults():
     assert args.lang == "en"
     assert args.format == "json"
     assert args.resolve_concurrency == 1
+    assert args.resolve is False  # redirect links kept by default
+    assert (args.headful, args.headless) == (False, False)  # Xvfb mode
 
 
 def test_locale_options_are_normalised():
@@ -42,6 +44,7 @@ def test_locale_options_are_normalised():
         (["--fields", "link,bogus"], "unknown field(s) bogus"),
         (["-p", "0"], "must be >= 1"),
         (["-p", "2", "-n", "5"], "not allowed with argument"),
+        (["--headful", "--headless"], "not allowed with argument"),
     ],
 )
 def test_invalid_arguments_exit_2(capsys, argv, message):
@@ -117,10 +120,9 @@ def test_main_option_mapping(fake_search):
     main(
         [
             "q",
-            "--no-resolve",
+            "--resolve",
             "--no-profile",
-            "--no-xvfb",
-            "--headful",
+            "--headless",
             "--safe",
             "--period",
             "day",
@@ -133,10 +135,10 @@ def test_main_option_mapping(fake_search):
         ]
     )
     opts = fake_search["opts"]
-    assert opts.resolve_links is False
+    assert opts.resolve_links is True
     assert opts.profile is None
-    assert opts.xvfb is False
-    assert opts.headful is True
+    assert opts.headless is True
+    assert opts.headful is False
     assert opts.safe is True
     assert opts.period == "day"
     assert opts.delay == (1.0, 2.0)

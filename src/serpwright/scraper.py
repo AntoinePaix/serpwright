@@ -82,8 +82,10 @@ class SearchOptions:
     """Enable SafeSearch filtering."""
     headful: bool = False
     """Show a real browser window (allows solving CAPTCHAs by hand)."""
-    xvfb: bool = True
-    """When not headful, run the headed browser on an invisible Xvfb display."""
+    headless: bool = False
+    """Use Chromium's real headless mode. Google often answers it with a
+    CAPTCHA (especially with a fresh profile), which is why the default (neither headful nor headless) is a
+    headed browser on an invisible Xvfb display."""
     chrome: bool = False
     """Use installed Google Chrome instead of Patchright's bundled Chromium."""
     profile: Path | None = DEFAULT_PROFILE
@@ -92,8 +94,9 @@ class SearchOptions:
     """Random pause range (seconds) between result pages."""
     timeout: float = 30.0
     """Page navigation timeout in seconds."""
-    resolve_links: bool = True
-    """Resolve Google's /goto?url=<token> redirect links to real URLs."""
+    resolve_links: bool = False
+    """Resolve Google's /goto?url=<token> redirect links to real URLs (slow:
+    Google rate-limits the lookups). Off by default: links stay Google redirects."""
     resolve_retries: int = 4
     """Throttle pages to sit through per redirect before giving up."""
     resolve_concurrency: int = 1
@@ -415,16 +418,18 @@ async def open_context(
 async def search(query: str, options: SearchOptions | None = None) -> list[Result]:
     """Run a Google search and return its organic results."""
     opts = options or SearchOptions()
+    if opts.headful and opts.headless:
+        raise ValueError("headful and headless are mutually exclusive")
     pages = MAX_PAGES if opts.max_results is not None else opts.pages
     results: list[Result] = []
     seen: set[str] = set()
     async with AsyncExitStack() as stack:
         display = None
-        if not opts.headful and opts.xvfb:
+        if not opts.headful and not opts.headless:
             display = await stack.enter_async_context(virtual_display())
             if display is None:
                 log.warning(
-                    "Xvfb unavailable, falling back to real headless (likely CAPTCHA). "
+                    "Xvfb unavailable, falling back to headless (likely CAPTCHA). "
                     "Install it with: sudo apt install xvfb"
                 )
         p = await stack.enter_async_context(async_playwright())

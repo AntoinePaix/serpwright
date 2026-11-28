@@ -192,9 +192,10 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"comma-separated fields to output (default: {','.join(RESULT_FIELDS)})",
     )
     g.add_argument(
-        "--no-resolve",
+        "--resolve",
         action="store_true",
-        help="keep Google's /goto redirect links instead of resolving them (much faster)",
+        help="resolve Google's /goto redirect links to the real URLs (slow: "
+        "Google rate-limits the lookups; default: keep the redirect links)",
     )
     g.add_argument("-q", "--quiet", action="store_true", help="only print errors")
     g.add_argument(
@@ -205,16 +206,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="log progress (-vv for debug)",
     )
 
-    g = ap.add_argument_group("browser")
-    g.add_argument(
+    g = ap.add_argument_group(
+        "browser",
+        "By default the browser runs headed on an invisible Xvfb display: no window,\n"
+        "and less likely than headless mode to get a CAPTCHA.",
+    )
+    mode = g.add_mutually_exclusive_group()
+    mode.add_argument(
         "--headful",
         action="store_true",
         help="show the browser window (lets you solve CAPTCHAs)",
     )
-    g.add_argument(
-        "--no-xvfb",
+    mode.add_argument(
+        "--headless",
         action="store_true",
-        help="use real headless mode instead of an invisible Xvfb display (usually CAPTCHA'd)",
+        help="use Chromium's real headless mode, no Xvfb needed (often CAPTCHA'd)",
     )
     g.add_argument(
         "--chrome",
@@ -332,12 +338,12 @@ def main(argv: list[str] | None = None) -> int:
         period=args.period,
         safe=args.safe,
         headful=args.headful,
-        xvfb=not args.no_xvfb,
+        headless=args.headless,
         chrome=args.chrome,
         profile=None if args.no_profile else args.profile_dir,
         delay=tuple(args.delay),
         timeout=args.timeout,
-        resolve_links=not args.no_resolve,
+        resolve_links=args.resolve,
         resolve_retries=args.resolve_retries,
         resolve_concurrency=args.resolve_concurrency,
         captcha_wait=args.captcha_wait,

@@ -6,7 +6,7 @@ For each result you get:
 
 | Field | Example |
 |---|---|
-| `link` | `https://www.w3schools.com/playwright/playwright_python_get_started.php` |
+| `link` | `https://www.google.com/goto?url=CAES…` (the real URL with `--resolve`) |
 | `title` | `Playwright Python Get Started` |
 | `description` | `Learn Playwright with our tutorial. In this chapter you install…` |
 | `website_name` | `W3Schools` |
@@ -15,6 +15,11 @@ For each result you get:
 Google only serves results to browsers that run JavaScript, so serpwright drives a
 real Chromium through [Patchright](https://github.com/Kaliiiiiiiiii-Vinyzu/patchright-python),
 a Playwright fork patched to look less like automation.
+
+By default `link` is Google's own redirect link (`google.com/goto?url=…`).
+Opening it redirects to the result, even outside serpwright's browser (no
+cookies needed). Pass `--resolve` to get the real URLs
+instead; it's much slower, because Google rate-limits the lookups.
 
 ## Requirements
 
@@ -103,16 +108,20 @@ pages from German sites.
 | `-f, --format {json,jsonl,csv}` | Output format (default: `json`) |
 | `-o, --output FILE` | Write to a file instead of stdout |
 | `--fields LIST` | Comma-separated fields to keep, e.g. `link,title` |
-| `--no-resolve` | Keep Google's `google.com/goto?...` redirect links instead of resolving them (much faster) |
+| `--resolve` | Resolve Google's `google.com/goto?...` redirect links to the real URLs (slow; off by default) |
 | `-q, --quiet` | Only print errors |
 | `-v, --verbose` | Log progress; `-vv` for debug output |
 
 **Browser**
 
+There are three display modes. The default runs a normal browser on an
+invisible Xvfb display: no window appears, and Google treats it like a real
+browser.
+
 | Option | Description |
 |---|---|
 | `--headful` | Show the browser window, so you can solve a CAPTCHA by hand |
-| `--no-xvfb` | Use Chromium's real headless mode instead of the invisible display (Google usually answers with a CAPTCHA) |
+| `--headless` | Use Chromium's real headless mode. Doesn't need Xvfb, but Google often answers with a CAPTCHA, especially with a fresh profile |
 | `--chrome` | Use your installed Google Chrome instead of the bundled Chromium |
 | `--profile-dir DIR` | Browser profile that keeps cookies between runs (default: `~/.cache/serpwright-profile`) |
 | `--no-profile` | Use a throwaway profile |
@@ -123,8 +132,8 @@ pages from German sites.
 |---|---|
 | `--delay MIN MAX` | Random pause between pages, in seconds (default: `2 5`) |
 | `--timeout SECONDS` | Page load timeout (default: 30) |
-| `--resolve-retries N` | Rate-limit pages to wait through for each redirect link (default: 4) |
-| `--resolve-concurrency N` | Redirect links to resolve in parallel (default: 1) |
+| `--resolve-retries N` | With `--resolve`: rate-limit pages to wait through for each redirect link (default: 4) |
+| `--resolve-concurrency N` | With `--resolve`: redirect links to resolve in parallel (default: 1) |
 | `--captcha-wait SECONDS` | Time allowed to solve a CAPTCHA with `--headful` (default: 180) |
 
 ### Exit codes
@@ -177,8 +186,8 @@ same time (for example with `asyncio.gather`), give each one its own
 the same profile twice. Keep the number of parallel searches small, since
 Google is quicker to show CAPTCHAs to bursts of traffic.
 
-`resolve_concurrency` (`--resolve-concurrency`) resolves redirect links in
-parallel. In one test, 4 cut a 10-result run from 38 s to 22 s, but left 2
+With `resolve_links=True` (`--resolve`), `resolve_concurrency`
+(`--resolve-concurrency`) resolves redirect links in parallel. In one test, 4 cut a 10-result run from 38 s to 22 s, but left 2
 links unresolved instead of 1.
 
 ## How it works
@@ -187,27 +196,31 @@ links unresolved instead of 1.
   mode with a CAPTCHA, even under Patchright. By default serpwright starts its own
   Xvfb virtual display and runs a normal browser on it, so nothing appears on
   screen. Without Xvfb it falls back to real headless mode and prints a warning.
+  `--headless` picks real headless mode directly.
 - **Cookie consent.** In the EU, Google first shows a consent page. serpwright
   clicks "Accept all" and keeps the cookie in its browser profile.
 - **Parsing.** Results are found by their structure (a link that contains an
   `<h3>` heading), not by Google's obfuscated class names, which change often.
   "People also ask" boxes and carousels are skipped.
-- **Real links.** Google now wraps result links in redirects
+- **Real links (`--resolve`).** Google now wraps result links in redirects
   (`google.com/goto?url=<token>`) and leaves the destination out of the page.
-  serpwright asks Google for each redirect's destination without following it.
+  With `--resolve`, serpwright asks Google for each redirect's destination
+  without following it.
   After a few lookups Google shows a "Validating your request…" page.
   serpwright waits as long as that page says, then continues.
+- **Website name and favicon without resolving.** Both come from the page
+  itself: the site name Google shows, and the domain of the URL Google
+  displays under the title. They are filled in even when `link` is a redirect.
 - **Favicons.** Google embeds favicons in the page as inline image data, so
   `favicon_url` is built from the result's domain using Google's public
   favicon service.
 
 ## Limitations
 
-- Runs are slow: about 20–40 seconds per page, mostly spent waiting on Google's
-  rate limit for redirect links. `--no-resolve` skips that, but you get
-  `google.com/goto` links instead of real URLs.
-- A few links per page can stay unresolved. They keep their `google.com/goto`
-  link, and their website name and favicon come from the URL Google displays.
+- `--resolve` is slow: about 20–40 seconds per page, mostly spent waiting on
+  Google's rate limit for redirect links. Without it, a page takes a few seconds.
+- With `--resolve`, a few links per page can stay unresolved. They keep their
+  `google.com/goto` link.
 - Google can still show a CAPTCHA at higher volume or from flagged IP
   addresses. Run once with `--headful` and solve it; the cookie is saved in the
   profile for later runs.
