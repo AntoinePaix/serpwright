@@ -54,9 +54,7 @@ def test_every_listed_language_normalizes_to_itself():
         assert normalize_lr_language(code) == code
 
 
-@pytest.mark.parametrize(
-    ("code", "expected"), [("us", "us"), ("FR", "fr"), ("gb", "uk"), ("uk", "uk")]
-)
+@pytest.mark.parametrize(("code", "expected"), [("us", "us"), ("FR", "fr"), ("gb", "uk"), ("uk", "uk")])
 def test_normalize_country(code, expected):
     assert normalize_country(code) == expected
 

@@ -1,53 +1,81 @@
 [project]
 name = "serpwright"
 version = "0.1.0"
-description = "Scrape organic Google search results with a stealth browser (Patchright)."
+description = "Scrape Google search results (link, title, description, site name, favicon) with a stealth browser."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Antoine Paix" }]
-requires-python = ">=3.10"
-dependencies = [
-    "aiofiles>=25.1.0",
-    "patchright>=1.48",
-]
-keywords = ["google", "serp", "scraper", "patchright", "playwright"]
+requires-python = ">=3.11"
+keywords = ["google", "serp", "search", "scraper", "patchright", "playwright"]
+# Keep the Python versions in sync with the test matrix of .github/workflows/ci.yml.
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Internet :: WWW/HTTP :: Indexing/Search",
+    "Typing :: Typed",
+]
+dependencies = [
+    "aiofiles>=25.1",
+    "patchright>=1.64.1",
 ]
 
 [project.scripts]
 serpwright = "serpwright.cli:main"
 
-[build-system]
-requires = ["uv_build>=0.12.18,<0.13"]
-build-backend = "uv_build"
+[project.urls]
+Homepage = "https://github.com/AntoinePaix/serpwright"
+Issues = "https://github.com/AntoinePaix/serpwright/issues"
 
 [dependency-groups]
 dev = [
-    "pre-commit>=4.6.2",
-    "pytest>=9.2.0",
-    "pytest-asyncio>=1.5.0",
+    "pre-commit>=4.7",
+    "pytest>=9.2",
+    "pytest-asyncio>=1.5",
     "ruff>=0.17.6",
 ]
 
-[tool.ruff.lint]
-extend-select = [
-    "I",  # import sorting
-    "TID252",  # no relative imports
-]
+[build-system]
+requires = ["uv_build>=0.12,<0.13"]
+build-backend = "uv_build"
 
-[tool.ruff.lint.isort]
-force-single-line = true  # one import per line
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not live'"
+markers = ["live: hits the live google.com website (run with `-m live`)"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",      # pycodestyle errors
+    "W",      # pycodestyle warnings
+    "F",      # pyflakes
+    "I",      # isort
+    "UP",     # pyupgrade
+    "B",      # flake8-bugbear
+    "SIM",    # flake8-simplify
+    "ASYNC",  # flake8-async
+    "RUF",    # ruff-specific rules
+    "TID",    # flake8-tidy-imports
+]
+# "›" is the separator Google puts in the URLs it displays under result titles.
+allowed-confusables = ["›"]
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
 
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-asyncio_mode = "auto"
-asyncio_default_fixture_loop_scope = "function"
+[tool.ruff.lint.isort]
+force-single-line = true

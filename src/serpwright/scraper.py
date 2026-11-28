@@ -210,10 +210,7 @@ def build_url(query: str, start: int, opts: SearchOptions) -> str:
 
 async def accept_consent(page: Page) -> None:
     """Dismiss the EU cookie-consent interstitial if it shows up."""
-    if (
-        "consent." not in page.url
-        and not await page.locator("form[action*='consent']").count()
-    ):
+    if "consent." not in page.url and not await page.locator("form[action*='consent']").count():
         return
     for sel in CONSENT_BUTTONS:
         btn = page.locator(sel).first
@@ -225,10 +222,7 @@ async def accept_consent(page: Page) -> None:
 
 
 async def is_captcha(page: Page) -> bool:
-    return (
-        "/sorry/" in page.url
-        or await page.locator("#captcha-form, iframe[src*='recaptcha']").count() > 0
-    )
+    return "/sorry/" in page.url or await page.locator("#captcha-form, iframe[src*='recaptcha']").count() > 0
 
 
 async def handle_captcha(page: Page, opts: SearchOptions) -> None:
@@ -311,9 +305,7 @@ async def _extract(page: Page, url: str, opts: SearchOptions) -> list[dict]:
     return await page.evaluate(EXTRACT_JS)
 
 
-async def scrape_page(
-    page: Page, url: str, opts: SearchOptions, limit: int | None = None
-) -> list[Result]:
+async def scrape_page(page: Page, url: str, opts: SearchOptions, limit: int | None = None) -> list[Result]:
     raw = (await _extract(page, url, opts))[:limit]
 
     if opts.resolve_links:
@@ -330,7 +322,7 @@ async def scrape_page(
         links = [r["url"] for r in raw]
 
     results = []
-    for r, link in zip(raw, links):
+    for r, link in zip(raw, links, strict=True):
         host = result_host(link, r["displayed_url"])
         results.append(
             Result(
@@ -382,9 +374,7 @@ async def virtual_display() -> AsyncIterator[str | None]:
         await proc.wait()
 
 
-async def open_context(
-    p: Playwright, opts: SearchOptions, display: str | None
-) -> BrowserContext:
+async def open_context(p: Playwright, opts: SearchOptions, display: str | None) -> BrowserContext:
     # "chromium" = the full browser; the default chromium-headless-shell
     # build is a different, easily flagged binary.
     channel = "chrome" if opts.chrome else "chromium"
@@ -398,16 +388,12 @@ async def open_context(
     # Per Patchright's guidance: no custom args/user agent and no fixed
     # viewport; those add fingerprintable differences from a real browser.
     # Keep navigator.language / Accept-Language consistent with hl + gl.
-    locale = browser_locale(
-        opts.lang, normalize_country(opts.country) if opts.country else None
-    )
+    locale = browser_locale(opts.lang, normalize_country(opts.country) if opts.country else None)
     kwargs = {"channel": channel, "headless": headless, "env": env}
     if opts.profile:
         # A persistent profile keeps consent + CAPTCHA cookies between runs.
         opts.profile.mkdir(parents=True, exist_ok=True)
-        ctx = await p.chromium.launch_persistent_context(
-            str(opts.profile), no_viewport=True, locale=locale, **kwargs
-        )
+        ctx = await p.chromium.launch_persistent_context(str(opts.profile), no_viewport=True, locale=locale, **kwargs)
     else:
         browser = await p.chromium.launch(**kwargs)
         ctx = await browser.new_context(no_viewport=True, locale=locale)
@@ -437,11 +423,7 @@ async def search(query: str, options: SearchOptions | None = None) -> list[Resul
         try:
             page = ctx.pages[0] if ctx.pages else await ctx.new_page()
             for page_no in range(pages):
-                remaining = (
-                    None
-                    if opts.max_results is None
-                    else opts.max_results - len(results)
-                )
+                remaining = None if opts.max_results is None else opts.max_results - len(results)
                 if remaining is not None and remaining <= 0:
                     break
                 if page_no:

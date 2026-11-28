@@ -3,6 +3,7 @@ nothing reaches Google)."""
 
 from __future__ import annotations
 
+import asyncio
 import shutil
 from pathlib import Path
 
@@ -38,9 +39,7 @@ async def test_extract_organic_results(browser_page):
     first, second, third = raw
     assert first["url"] == "https://www.google.com/goto?url=TOKEN_ONE"
     assert first["site_name"] == "Site One"
-    assert (
-        first["snippet"] == "First snippet text."
-    )  # whitespace squashed, "Read more" dropped
+    assert first["snippet"] == "First snippet text."  # whitespace squashed, "Read more" dropped
     assert first["displayed_url"] == "https://www.one.example › docs › page"
     assert second["url"] == "https://two.example/article"
     assert second["site_name"] == "Two Example"  # fallback span
@@ -51,26 +50,19 @@ async def test_extract_organic_results(browser_page):
 
 async def test_scrape_page_builds_results(browser_page):
     await serve(browser_page, FIXTURE)
-    results = await scrape_page(
-        browser_page, URL, SearchOptions(resolve_links=False), limit=2
-    )
+    results = await scrape_page(browser_page, URL, SearchOptions(resolve_links=False), limit=2)
 
     assert len(results) == 2
     one, two = results
     assert one.link == "https://www.google.com/goto?url=TOKEN_ONE"  # not resolved
     assert one.website_name == "Site One"
-    assert (
-        one.favicon_url
-        == "https://www.google.com/s2/favicons?sz=64&domain=www.one.example"
-    )
+    assert one.favicon_url == "https://www.google.com/s2/favicons?sz=64&domain=www.one.example"
     assert two.link == "https://two.example/article"
     assert two.description == "Second snippet."
 
 
 async def test_no_results_page_returns_empty(browser_page, monkeypatch):
-    await serve(
-        browser_page, "<html><body><div id='search'>No results</div></body></html>"
-    )
+    await serve(browser_page, "<html><body><div id='search'>No results</div></body></html>")
     # Don't wait the full 10 s for results that will never come.
     orig = browser_page.wait_for_selector
 
@@ -92,5 +84,5 @@ async def test_virtual_display_starts_and_stops():
     async with virtual_display() as display:
         assert display and display.startswith(":")
         socket = Path(f"/tmp/.X11-unix/X{display[1:]}")
-        assert socket.exists()
-    assert not socket.exists()
+        assert await asyncio.to_thread(socket.exists)
+    assert not await asyncio.to_thread(socket.exists)

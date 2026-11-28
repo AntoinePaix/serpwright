@@ -1,5 +1,9 @@
 # serpwright
 
+[![CI](https://github.com/AntoinePaix/serpwright/actions/workflows/ci.yml/badge.svg)](https://github.com/AntoinePaix/serpwright/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/serpwright)](https://pypi.org/project/serpwright/)
+[![Python](https://img.shields.io/pypi/pyversions/serpwright)](https://pypi.org/project/serpwright/)
+
 Scrape organic Google search results from the command line or from Python.
 
 For each result you get:
@@ -23,28 +27,36 @@ instead; it's much slower, because Google rate-limits the lookups.
 
 ## Requirements
 
+- Python 3.11 or later
 - Linux
-- [uv](https://docs.astral.sh/uv/)
 - Xvfb, to run without a visible window: `sudo apt install xvfb`
 
 ## Installation
 
-### As a command available everywhere
+serpwright drives Chromium, so after installing the package, download the
+browser once with `patchright install chromium --no-shell`.
+
+### With uv
 
 ```bash
-uv tool install --with-executables-from patchright git+https://github.com/AntoinePaix/serpwright
+# As a tool, available everywhere, from PyPI:
+uv tool install --with-executables-from patchright serpwright
 patchright install chromium --no-shell
+
+# Or from a clone (runs from the project's own virtual environment):
+git clone https://github.com/AntoinePaix/serpwright.git && cd serpwright
+uv sync
+uv run patchright install chromium --no-shell
 ```
 
 `--with-executables-from patchright` also puts the `patchright` command on your
 PATH, which the second line needs to download the browser.
 
-### From source
+### With pip
 
 ```bash
-git clone https://github.com/AntoinePaix/serpwright.git && cd serpwright
-uv sync
-uv run patchright install chromium --no-shell
+pip install serpwright
+patchright install chromium --no-shell
 ```
 
 ## Usage
@@ -230,26 +242,93 @@ links unresolved instead of 1.
 
 ## Development
 
+serpwright uses the same tooling as the other scraper repos:
+[uv](https://docs.astral.sh/uv/), [ruff](https://docs.astral.sh/ruff/),
+[pytest](https://docs.pytest.org/), [pre-commit](https://pre-commit.com/) and
+the same GitHub Actions pipeline.
+
 ```bash
-uv sync                                       # installs pytest and ruff too
-uv run patchright install chromium --no-shell # needed by the browser tests
-uv run pytest                                 # run the tests
-uv run ruff check && uv run ruff format       # lint and format
-uv run pre-commit install                     # run the checks on every commit
+uv sync                                         # project + dev tools (pytest, ruff, pre-commit)
+uv run patchright install chromium --no-shell   # for the browser tests
+uv run pre-commit install                       # once: run the hooks on every commit
+
+uv run pytest                       # offline tests
+uv run pytest -m live               # smoke test against the real google.com
+uv run ruff check --fix . && uv run ruff format .
+uv run pre-commit run --all-files   # every hook, as the CI does
 ```
 
-The pre-commit hooks fix whitespace and final newlines, check YAML/TOML
-files, make sure `uv.lock` matches `pyproject.toml`, then run ruff and the
-tests. Ruff and pytest run through `uv run`, so they use the versions in
-`uv.lock`. To run every hook by hand: `uv run pre-commit run --all-files`.
+Without uv: `pip install -e . --group dev` (`--group` needs pip 25.1+), then run
+the same commands without the `uv run` prefix.
 
-The tests never contact Google. Most of them replace the browser with fakes.
-The parsing tests in `tests/test_extract.py` load a hand-written results page
-(`tests/fixtures/serp.html`) in a local Chromium and are skipped if Chromium
-isn't installed. The virtual-display test is skipped without Xvfb.
+- **Tests**: the offline tests never contact Google. Most replace the browser
+  with fakes; the parsing tests load a hand-written results page
+  (`tests/fixtures/serp.html`) in a local Chromium and are skipped if Chromium
+  isn't installed. The virtual-display test is skipped without Xvfb.
+- **Pre-commit hooks**: they block `.env` files, `.har` captures and
+  `token.json` files, scan for secrets with gitleaks, refuse files over 1 MB,
+  check YAML and TOML files, fix trailing whitespace and final newlines, run
+  `ruff check --fix` and `ruff format`, and keep `uv.lock` in sync with
+  `pyproject.toml`.
+- **CI** (`.github/workflows/ci.yml`): on every push to `main` and every pull
+  request, one job runs all the pre-commit hooks, and another installs Chromium
+  and Xvfb and runs the offline tests on Python 3.11, 3.12, 3.13 and 3.14.
+- **Code style**: ruff with 120-character lines, one import per line and
+  absolute imports only (see `pyproject.toml`).
+- **Releases** (`.github/workflows/release.yml`): pushing a version tag such as
+  `v0.1.0` checks it matches the version in `pyproject.toml`, runs the tests,
+  builds the package, publishes it to [PyPI](https://pypi.org/project/serpwright/)
+  and creates a GitHub release with the wheel, the sdist and the list of
+  commits since the previous tag.
 
-Imports are absolute (`from serpwright.scraper import ...`) and one per line;
-ruff enforces both.
+### Releasing
+
+Versions follow `MAJOR.MINOR.PATCH`: bump `minor` for new features or breaking
+changes (while the version is `0.x`), `patch` for fixes only.
+
+```bash
+uv version --bump minor                          # e.g. 0.1.0 -> 0.2.0, in pyproject.toml and uv.lock
+git commit -am "Release 0.2.0"
+git tag v0.2.0
+git push origin main v0.2.0                       # the release workflow publishes to PyPI and GitHub
+```
+
+Release candidates test the whole chain on PyPI first: pip only installs them
+when asked explicitly (`pip install serpwright==0.2.0rc1`), and they are
+marked as pre-releases on GitHub.
+
+```bash
+uv version 0.2.0rc1                               # then commit, tag v0.2.0rc1 and push as above
+```
+
+The package is named `serpwright` because `gscraper` is taken on PyPI by
+another project.
+
+PyPI publishing uses [Trusted Publishing](https://docs.pypi.org/trusted-publishers/):
+no token is stored, PyPI trusts the release workflow itself. It is configured
+once on pypi.org, in the project's *Settings > Publishing* (or *Your account >
+Publishing > Add a new pending publisher* before the first upload), GitHub tab:
+
+| Field | Value |
+| --- | --- |
+| PyPI Project Name | `serpwright` |
+| Owner | `AntoinePaix` |
+| Repository name | `serpwright` |
+| Workflow name | `release.yml` |
+| Environment name | `pypi` |
+
+### Repository layout
+
+```
+.github/workflows/ci.yml        lint (pre-commit) + tests on Python 3.11 to 3.14
+.github/workflows/release.yml   PyPI + GitHub release on a version tag (v*)
+src/serpwright/
+├── cli.py          # command line (argparse), JSON/JSONL/CSV output written with aiofiles
+├── scraper.py      # browser (Patchright + Xvfb), result parsing, redirect resolution
+├── locales.py      # language and country codes (hl, gl, lr, cr)
+└── py.typed        # the package ships type hints
+tests/              # pytest suite, hand-written results page, live smoke test
+```
 
 ## Disclaimer
 

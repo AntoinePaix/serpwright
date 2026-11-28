@@ -91,9 +91,7 @@ def fake_search(monkeypatch, sample_results):
 
 def test_main_writes_file(tmp_path, capsys, fake_search):
     out = tmp_path / "r.json"
-    code = main(
-        ["my query", "-o", str(out), "-n", "5", "-L", "fr", "--param", "filter=0"]
-    )
+    code = main(["my query", "-o", str(out), "-n", "5", "-L", "fr", "--param", "filter=0"])
     assert code == 0
     assert len(json.loads(out.read_text(encoding="utf-8"))) == 2
     assert f"2 results written to {out}" in capsys.readouterr().err

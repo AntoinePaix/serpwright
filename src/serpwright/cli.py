@@ -91,15 +91,12 @@ def _positive_int(value: str) -> int:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="serpwright",
-        description="Scrape organic Google search results "
-        "(link, title, description, website name, favicon URL).",
+        description="Scrape organic Google search results (link, title, description, website name, favicon URL).",
         epilog=EXAMPLES,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("query", help="search query (Google operators like site: work)")
-    ap.add_argument(
-        "-V", "--version", action="version", version=f"%(prog)s {__version__}"
-    )
+    ap.add_argument("-V", "--version", action="version", version=f"%(prog)s {__version__}")
 
     g = ap.add_argument_group("results")
     lim = g.add_mutually_exclusive_group()
@@ -320,11 +317,7 @@ def main(argv: list[str] | None = None) -> int:
             ap.error(f"--param expects KEY=VALUE, got {kv!r}")
         extra[key] = value
 
-    level = (
-        logging.ERROR
-        if args.quiet
-        else [logging.WARNING, logging.INFO, logging.DEBUG][min(args.verbose, 2)]
-    )
+    level = logging.ERROR if args.quiet else [logging.WARNING, logging.INFO, logging.DEBUG][min(args.verbose, 2)]
     logging.basicConfig(level=level, format="%(levelname)s: %(message)s")
     log = logging.getLogger("serpwright")
 

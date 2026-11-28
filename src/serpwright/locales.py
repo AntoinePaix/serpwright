@@ -74,9 +74,7 @@ def normalize_hl(code: str) -> str:
     """Interface language for ``hl``: any code like ``en``, ``fr``, ``pt-BR``."""
     code = code.strip().replace("_", "-")
     if not _HL.match(code):
-        raise ValueError(
-            f"invalid language code {code!r} (expected e.g. en, fr, pt-BR)"
-        )
+        raise ValueError(f"invalid language code {code!r} (expected e.g. en, fr, pt-BR)")
     base, _, region = code.partition("-")
     return f"{base.lower()}-{region.upper()}" if region else base.lower()
 
@@ -95,9 +93,7 @@ def normalize_country(code: str) -> str:
     """Two-letter country code (ISO 3166-1 alpha-2), lower-case, Google spelling."""
     code = code.strip().lower()
     if not _COUNTRY.match(code):
-        raise ValueError(
-            f"invalid country code {code!r} (expected 2 letters, e.g. us, fr, de)"
-        )
+        raise ValueError(f"invalid country code {code!r} (expected 2 letters, e.g. us, fr, de)")
     return COUNTRY_ALIASES.get(code, code)
 
 

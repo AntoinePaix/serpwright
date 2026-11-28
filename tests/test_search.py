@@ -18,9 +18,7 @@ from serpwright.scraper import search
 
 
 def result(link: str) -> Result:
-    return Result(
-        link=link, title=link, description="", website_name="", favicon_url=""
-    )
+    return Result(link=link, title=link, description="", website_name="", favicon_url="")
 
 
 @pytest.fixture
@@ -62,9 +60,7 @@ OPTS = {"headless": True, "delay": (0, 0), "profile": None}
 
 
 async def test_fetches_requested_number_of_pages(fake_browser):
-    fake_browser.pages.update(
-        {0: [result("a"), result("b")], 10: [result("c")], 20: [result("d")]}
-    )
+    fake_browser.pages.update({0: [result("a"), result("b")], 10: [result("c")], 20: [result("d")]})
     out = await search("q", SearchOptions(pages=2, **OPTS))
     assert [r.link for r in out] == ["a", "b", "c"]
     assert [c["start"] for c in fake_browser.calls] == [0, 10]
@@ -92,9 +88,7 @@ async def test_max_results_pages_until_reached_and_truncates(fake_browser):
 
 
 async def test_dedup_across_pages(fake_browser):
-    fake_browser.pages.update(
-        {0: [result("a"), result("b")], 10: [result("b"), result("c")]}
-    )
+    fake_browser.pages.update({0: [result("a"), result("b")], 10: [result("b"), result("c")]})
     out = await search("q", SearchOptions(pages=2, **OPTS))
     assert [r.link for r in out] == ["a", "b", "c"]
 
@@ -126,13 +120,9 @@ async def test_scrape_page_respects_resolve_concurrency(monkeypatch):
     monkeypatch.setattr(scraper, "_extract", fake_extract)
     monkeypatch.setattr(scraper, "resolve_redirect", fake_resolve)
 
-    out = await scrape_page(
-        None, "u", SearchOptions(resolve_links=True, resolve_concurrency=2)
-    )
+    out = await scrape_page(None, "u", SearchOptions(resolve_links=True, resolve_concurrency=2))
     assert peak == 2
-    assert [r.link for r in out] == [
-        f"https://dest.example/{i}" for i in range(6)
-    ]  # order kept
+    assert [r.link for r in out] == [f"https://dest.example/{i}" for i in range(6)]  # order kept
     assert out[0].favicon_url.endswith("domain=dest.example")
     assert out[0].website_name == "dest.example"
 

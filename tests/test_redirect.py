@@ -64,9 +64,7 @@ def sleeps(monkeypatch):
 
 async def test_non_google_link_is_returned_untouched():
     page, request = fake_page()
-    assert (
-        await resolve_redirect(page, "https://example.com/x") == "https://example.com/x"
-    )
+    assert await resolve_redirect(page, "https://example.com/x") == "https://example.com/x"
     assert request.urls == []
 
 
