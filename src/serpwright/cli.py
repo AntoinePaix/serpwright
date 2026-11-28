@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import csv
 import json
 import logging
@@ -250,6 +251,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="rate-limit pages to wait through per redirect link (default: 4)",
     )
     g.add_argument(
+        "--resolve-concurrency",
+        type=_positive_int,
+        default=1,
+        metavar="N",
+        help="redirect links to resolve in parallel (default: 1)",
+    )
+    g.add_argument(
         "--captcha-wait",
         type=_positive_int,
         default=180,
@@ -312,12 +320,13 @@ def main(argv: list[str] | None = None) -> int:
         timeout=args.timeout,
         resolve_links=not args.no_resolve,
         resolve_retries=args.resolve_retries,
+        resolve_concurrency=args.resolve_concurrency,
         captcha_wait=args.captcha_wait,
         extra_params=extra,
     )
 
     try:
-        results = search(args.query, opts)
+        results = asyncio.run(search(args.query, opts))
     except CaptchaError as e:
         log.error("%s", e)
         return 3

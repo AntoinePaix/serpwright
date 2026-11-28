@@ -124,6 +124,7 @@ pages from German sites.
 | `--delay MIN MAX` | Random pause between pages, in seconds (default: `2 5`) |
 | `--timeout SECONDS` | Page load timeout (default: 30) |
 | `--resolve-retries N` | Rate-limit pages to wait through for each redirect link (default: 4) |
+| `--resolve-concurrency N` | Redirect links to resolve in parallel (default: 1) |
 | `--captcha-wait SECONDS` | Time allowed to solve a CAPTCHA with `--headful` (default: 180) |
 
 ### Exit codes
@@ -138,19 +139,47 @@ pages from German sites.
 
 ## Python API
 
+`search()` is a coroutine:
+
 ```python
+import asyncio
+
 from serpwright import SearchOptions, search
 
-results = search(
-    "python playwright tutorial",
-    SearchOptions(max_results=20, lang="fr", country="fr", only_languages=["fr"]),
-)
-for r in results:
-    print(r.website_name, r.link)
+
+async def main():
+    results = await search(
+        "python playwright tutorial",
+        SearchOptions(max_results=20, lang="fr", country="fr", only_languages=["fr"]),
+    )
+    for r in results:
+        print(r.website_name, r.link)
+
+
+asyncio.run(main())
+```
+
+Without an event loop, use the blocking wrapper `search_sync()`, which takes
+the same arguments:
+
+```python
+from serpwright import search_sync
+
+results = search_sync("python playwright tutorial")
 ```
 
 `SearchOptions` has one field for each command-line option. See
 [`src/serpwright/scraper.py`](src/serpwright/scraper.py).
+
+Each `search()` call starts its own browser. To run several searches at the
+same time (for example with `asyncio.gather`), give each one its own
+`profile` folder, or `profile=None` for a throwaway profile: Chromium can't open
+the same profile twice. Keep the number of parallel searches small, since
+Google is quicker to show CAPTCHAs to bursts of traffic.
+
+`resolve_concurrency` (`--resolve-concurrency`) resolves redirect links in
+parallel. In one test, 4 cut a 10-result run from 38 s to 22 s, but left 2
+links unresolved instead of 1.
 
 ## How it works
 

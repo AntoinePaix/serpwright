@@ -10,17 +10,16 @@ Google CAPTCHAs Chromium's real headless mode, so by default the browser runs
 
 from __future__ import annotations
 
+import asyncio
 import html
 import logging
 import os
 import random
 import re
 import shutil
-import subprocess
-import time
-from collections.abc import Iterator
-from contextlib import ExitStack
-from contextlib import contextmanager
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
@@ -29,11 +28,12 @@ from urllib.parse import urlencode
 from urllib.parse import urljoin
 from urllib.parse import urlparse
 
-from patchright.sync_api import BrowserContext
-from patchright.sync_api import Error as PWError
-from patchright.sync_api import Page
-from patchright.sync_api import TimeoutError as PWTimeout
-from patchright.sync_api import sync_playwright
+from patchright.async_api import BrowserContext
+from patchright.async_api import Error as PWError
+from patchright.async_api import Page
+from patchright.async_api import Playwright
+from patchright.async_api import TimeoutError as PWTimeout
+from patchright.async_api import async_playwright
 
 from .locales import browser_locale
 from .locales import cr_param
@@ -96,6 +96,8 @@ class SearchOptions:
     """Resolve Google's /goto?url=<token> redirect links to real URLs."""
     resolve_retries: int = 4
     """Throttle pages to sit through per redirect before giving up."""
+    resolve_concurrency: int = 1
+    """Redirect links resolved in parallel (1 = one at a time, gentlest)."""
     captcha_wait: int = 180
     """Seconds to wait for a CAPTCHA to be solved by hand (headful only)."""
     extra_params: dict[str, str] = field(default_factory=dict)
@@ -203,30 +205,30 @@ def build_url(query: str, start: int, opts: SearchOptions) -> str:
     return f"{SEARCH_URL}?{urlencode(params)}"
 
 
-def accept_consent(page: Page) -> None:
+async def accept_consent(page: Page) -> None:
     """Dismiss the EU cookie-consent interstitial if it shows up."""
     if (
         "consent." not in page.url
-        and not page.locator("form[action*='consent']").count()
+        and not await page.locator("form[action*='consent']").count()
     ):
         return
     for sel in CONSENT_BUTTONS:
         btn = page.locator(sel).first
-        if btn.count() and btn.is_visible():
+        if await btn.count() and await btn.is_visible():
             log.info("accepting cookie consent")
-            btn.click()
-            page.wait_for_load_state("domcontentloaded")
+            await btn.click()
+            await page.wait_for_load_state("domcontentloaded")
             return
 
 
-def is_captcha(page: Page) -> bool:
+async def is_captcha(page: Page) -> bool:
     return (
         "/sorry/" in page.url
-        or page.locator("#captcha-form, iframe[src*='recaptcha']").count() > 0
+        or await page.locator("#captcha-form, iframe[src*='recaptcha']").count() > 0
     )
 
 
-def handle_captcha(page: Page, opts: SearchOptions) -> None:
+async def handle_captcha(page: Page, opts: SearchOptions) -> None:
     if not opts.headful:
         raise CaptchaError(
             "Google returned a CAPTCHA. Slow down, run again later, or use --headful "
@@ -236,15 +238,16 @@ def handle_captcha(page: Page, opts: SearchOptions) -> None:
         "CAPTCHA detected - solve it in the browser window (waiting up to %ss)...",
         opts.captcha_wait,
     )
-    deadline = time.time() + opts.captcha_wait
-    while time.time() < deadline:
-        page.wait_for_timeout(1000)
-        if not is_captcha(page):
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + opts.captcha_wait
+    while loop.time() < deadline:
+        await page.wait_for_timeout(1000)
+        if not await is_captcha(page):
             return
     raise CaptchaError("CAPTCHA was not solved in time.")
 
 
-def resolve_redirect(page: Page, href: str, retries: int = 4) -> str:
+async def resolve_redirect(page: Page, href: str, retries: int = 4) -> str:
     """Turn a Google /goto?url=<token> link into its real target.
 
     The token is opaque, so the only way to get the destination is to ask
@@ -263,20 +266,18 @@ def resolve_redirect(page: Page, href: str, retries: int = 4) -> str:
     url = href
     try:
         for _ in range(retries):
-            resp = page.context.request.get(url, max_redirects=0, timeout=15_000)
+            resp = await page.context.request.get(url, max_redirects=0, timeout=15_000)
             if loc := resp.headers.get("location"):
                 return urljoin(url, loc)
-            m = META_REFRESH.search(resp.text()) if resp.status == 200 else None
+            m = META_REFRESH.search(await resp.text()) if resp.status == 200 else None
             if not m:
                 break
             wait = min(int(m.group(1)), 10) + 0.5
             log.debug("redirect throttled, waiting %.1fs", wait)
-            time.sleep(wait)
+            await asyncio.sleep(wait)
             url = urljoin(url, html.unescape(m.group(2)))
-    except (
-        PWError,
-        ValueError,
-    ) as e:  # network error/timeout (PWTimeout subclasses PWError), bad header
+    # Network error/timeout (PWTimeout subclasses PWError), or a bad header.
+    except (PWError, ValueError) as e:
         log.debug("could not resolve %s: %s", href, e)
     log.info("left unresolved: %s", href[:80])
     return href  # keep the redirect link rather than lose the result
@@ -291,33 +292,42 @@ def result_host(link: str, displayed_url: str) -> str:
     return urlparse(first if "://" in first else f"https://{first}").hostname or ""
 
 
-def _extract(page: Page, url: str, opts: SearchOptions) -> list[dict]:
-    page.goto(url, wait_until="domcontentloaded")
-    accept_consent(page)
-    if is_captcha(page):
-        handle_captcha(page, opts)
-        page.goto(url, wait_until="domcontentloaded")
+async def _extract(page: Page, url: str, opts: SearchOptions) -> list[dict]:
+    await page.goto(url, wait_until="domcontentloaded")
+    await accept_consent(page)
+    if await is_captcha(page):
+        await handle_captcha(page, opts)
+        await page.goto(url, wait_until="domcontentloaded")
     try:
-        page.wait_for_selector("#search a h3, #rso a h3", timeout=10_000)
+        await page.wait_for_selector("#search a h3, #rso a h3", timeout=10_000)
     except PWTimeout:
-        if is_captcha(page):
-            handle_captcha(page, opts)
-            return _extract(page, url, opts)
+        if await is_captcha(page):
+            await handle_captcha(page, opts)
+            return await _extract(page, url, opts)
         return []  # no results (end of results or a layout we don't recognise)
-    return page.evaluate(EXTRACT_JS)
+    return await page.evaluate(EXTRACT_JS)
 
 
-def scrape_page(
+async def scrape_page(
     page: Page, url: str, opts: SearchOptions, limit: int | None = None
 ) -> list[Result]:
-    raw = _extract(page, url, opts)[:limit]
+    raw = (await _extract(page, url, opts))[:limit]
+
+    if opts.resolve_links:
+        # Bounded concurrency: Google rate-limits redirect lookups, so going
+        # wide only helps while each lookup is mostly waiting.
+        sem = asyncio.Semaphore(opts.resolve_concurrency)
+
+        async def resolve(href: str) -> str:
+            async with sem:
+                return await resolve_redirect(page, href, opts.resolve_retries)
+
+        links = await asyncio.gather(*(resolve(r["url"]) for r in raw))
+    else:
+        links = [r["url"] for r in raw]
+
     results = []
-    for r in raw:
-        link = (
-            resolve_redirect(page, r["url"], opts.resolve_retries)
-            if opts.resolve_links
-            else r["url"]
-        )
+    for r, link in zip(raw, links):
         host = result_host(link, r["displayed_url"])
         results.append(
             Result(
@@ -331,8 +341,8 @@ def scrape_page(
     return results
 
 
-@contextmanager
-def virtual_display() -> Iterator[str | None]:
+@asynccontextmanager
+async def virtual_display() -> AsyncIterator[str | None]:
     """Start a private Xvfb X server and yield its DISPLAY (e.g. ":99").
 
     Google flags real headless Chromium (even Patchright's) and serves a
@@ -344,32 +354,34 @@ def virtual_display() -> Iterator[str | None]:
         yield None
         return
     r, w = os.pipe()
-    proc = subprocess.Popen(
-        [
-            "Xvfb",
-            "-displayfd",
-            str(w),
-            "-screen",
-            "0",
-            "1920x1080x24",
-            "-nolisten",
-            "tcp",
-        ],
+    proc = await asyncio.create_subprocess_exec(
+        "Xvfb",
+        "-displayfd",
+        str(w),
+        "-screen",
+        "0",
+        "1920x1080x24",
+        "-nolisten",
+        "tcp",
         pass_fds=(w,),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
     )
     os.close(w)
     with os.fdopen(r) as f:
-        num = f.readline().strip()  # Xvfb writes the display number once ready
+        # Xvfb writes the display number once ready; read it off the loop.
+        num = (await asyncio.to_thread(f.readline)).strip()
     try:
         yield f":{num}" if num else None
     finally:
-        proc.terminate()
-        proc.wait()
+        if proc.returncode is None:
+            proc.terminate()
+        await proc.wait()
 
 
-def open_context(p, opts: SearchOptions, display: str | None) -> BrowserContext:
+async def open_context(
+    p: Playwright, opts: SearchOptions, display: str | None
+) -> BrowserContext:
     # "chromium" = the full browser; the default chromium-headless-shell
     # build is a different, easily flagged binary.
     channel = "chrome" if opts.chrome else "chromium"
@@ -386,42 +398,39 @@ def open_context(p, opts: SearchOptions, display: str | None) -> BrowserContext:
     locale = browser_locale(
         opts.lang, normalize_country(opts.country) if opts.country else None
     )
-    kwargs = {"channel": channel, "headless": headless, "env": env, "locale": locale}
+    kwargs = {"channel": channel, "headless": headless, "env": env}
     if opts.profile:
         # A persistent profile keeps consent + CAPTCHA cookies between runs.
         opts.profile.mkdir(parents=True, exist_ok=True)
-        ctx = p.chromium.launch_persistent_context(
-            str(opts.profile), no_viewport=True, **kwargs
+        ctx = await p.chromium.launch_persistent_context(
+            str(opts.profile), no_viewport=True, locale=locale, **kwargs
         )
     else:
-        locale = kwargs.pop("locale")
-        ctx = p.chromium.launch(**kwargs).new_context(no_viewport=True, locale=locale)
+        browser = await p.chromium.launch(**kwargs)
+        ctx = await browser.new_context(no_viewport=True, locale=locale)
     ctx.set_default_navigation_timeout(opts.timeout * 1000)
     return ctx
 
 
-def search(query: str, options: SearchOptions | None = None) -> list[Result]:
+async def search(query: str, options: SearchOptions | None = None) -> list[Result]:
     """Run a Google search and return its organic results."""
     opts = options or SearchOptions()
-    if opts.max_results is not None:
-        pages = MAX_PAGES
-    else:
-        pages = opts.pages
+    pages = MAX_PAGES if opts.max_results is not None else opts.pages
     results: list[Result] = []
     seen: set[str] = set()
-    with ExitStack() as stack:
+    async with AsyncExitStack() as stack:
         display = None
         if not opts.headful and opts.xvfb:
-            display = stack.enter_context(virtual_display())
+            display = await stack.enter_async_context(virtual_display())
             if display is None:
                 log.warning(
                     "Xvfb unavailable, falling back to real headless (likely CAPTCHA). "
                     "Install it with: sudo apt install xvfb"
                 )
-        p = stack.enter_context(sync_playwright())
-        ctx = open_context(p, opts, display)
+        p = await stack.enter_async_context(async_playwright())
+        ctx = await open_context(p, opts, display)
         try:
-            page = ctx.pages[0] if ctx.pages else ctx.new_page()
+            page = ctx.pages[0] if ctx.pages else await ctx.new_page()
             for page_no in range(pages):
                 remaining = (
                     None
@@ -431,16 +440,13 @@ def search(query: str, options: SearchOptions | None = None) -> list[Result]:
                 if remaining is not None and remaining <= 0:
                     break
                 if page_no:
-                    time.sleep(random.uniform(*opts.delay))
+                    await asyncio.sleep(random.uniform(*opts.delay))
                 url = build_url(query, page_no * RESULTS_PER_PAGE, opts)
                 log.info("fetching page %d: %s", page_no + 1, url)
                 # `limit` avoids resolving redirects we'd throw away; if dedup
                 # leaves us short, the next page tops it up.
-                new = [
-                    r
-                    for r in scrape_page(page, url, opts, limit=remaining)
-                    if r.link not in seen
-                ]
+                scraped = await scrape_page(page, url, opts, limit=remaining)
+                new = [r for r in scraped if r.link not in seen]
                 log.info("page %d: %d new results", page_no + 1, len(new))
                 if not new:
                     break
@@ -448,5 +454,10 @@ def search(query: str, options: SearchOptions | None = None) -> list[Result]:
                     seen.add(r.link)
                     results.append(r)
         finally:
-            ctx.close()
+            await ctx.close()
     return results
+
+
+def search_sync(query: str, options: SearchOptions | None = None) -> list[Result]:
+    """Blocking wrapper around :func:`search` for code without an event loop."""
+    return asyncio.run(search(query, options))

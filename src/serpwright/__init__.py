@@ -12,5 +12,13 @@ from .scraper import CaptchaError
 from .scraper import Result
 from .scraper import SearchOptions
 from .scraper import search
+from .scraper import search_sync
 
-__all__ = ["CaptchaError", "Result", "SearchOptions", "__version__", "search"]
+__all__ = [
+    "CaptchaError",
+    "Result",
+    "SearchOptions",
+    "__version__",
+    "search",
+    "search_sync",
+]
