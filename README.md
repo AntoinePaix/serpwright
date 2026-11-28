@@ -24,17 +24,22 @@ a Playwright fork patched to look less like automation.
 
 ## Installation
 
+### As a command available everywhere
+
 ```bash
-git clone <repo-url> serpwright && cd serpwright
-uv sync
-uv run patchright install chromium --no-shell
+uv tool install --with-executables-from patchright git+https://github.com/AntoinePaix/serpwright
+patchright install chromium --no-shell
 ```
 
-To install `serpwright` as a command available everywhere:
+`--with-executables-from patchright` also puts the `patchright` command on your
+PATH, which the second line needs to download the browser.
+
+### From source
 
 ```bash
-uv tool install .
-patchright install chromium --no-shell
+git clone https://github.com/AntoinePaix/serpwright.git && cd serpwright
+uv sync
+uv run patchright install chromium --no-shell
 ```
 
 ## Usage
